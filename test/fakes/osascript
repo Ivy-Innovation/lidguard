@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake osascript: records each argument on its own line, a blank line after each call.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+{
+  for a in "$@"; do printf 'arg: %s\n' "$a"; done
+  echo
+} >>"$d/notifications"

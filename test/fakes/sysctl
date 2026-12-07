@@ -1,0 +1,10 @@
+#!/bin/bash
+# Fake sysctl: the boot session from $FAKE_DIR/boot-id, Apple silicon when $FAKE_DIR/arm64 exists.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+case "$*" in
+  "-n kern.bootsessionuuid") [ -f "$d/boot-id" ] || exit 1; cat "$d/boot-id" ;;
+  "-n kern.boottime") [ -f "$d/boottime" ] || exit 1; cat "$d/boottime" ;;
+  "-n hw.optional.arm64") [ -f "$d/arm64" ] || exit 1; echo 1 ;;
+  *) exit 1 ;;
+esac

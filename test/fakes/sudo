@@ -1,0 +1,13 @@
+#!/bin/bash
+# Fake sudo: records the call, drops -n and -u USER, and runs the rest as the caller.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+echo "sudo $*" >>"$d/sudo-calls"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) shift ;;
+    -u) shift 2 ;;
+    *) break ;;
+  esac
+done
+exec "$@"

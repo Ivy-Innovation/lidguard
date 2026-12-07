@@ -1,0 +1,318 @@
+#!/bin/bash
+# lidguard: keep a MacBook running with the lid closed, only when you ask, with a root guard that switches it back off
+# when it gets risky (heat, a low battery, a warming bag, unreadable sensors) or when its timer runs out.
+#
+#   lidguard install        once, with your admin password: puts the guard in place (a LaunchDaemon, every 30 s)
+#   lidguard on 2h          keep running with the lid closed for 2 hours (90m, 2h, 1h30m; up to MAX_HOURS)
+#   lidguard on             the same until `lidguard off` or the next restart (the guard still watches)
+#   lidguard off            back to normal: closing the lid sleeps the Mac
+#   lidguard status         the mode, the guard and its latest log lines
+#   lidguard uninstall      removes the guard and switches lid-closed running off
+#
+# Never put the Mac in a bag or a closed space while it is on. See README.md.
+
+set -euo pipefail
+export LC_ALL=C
+
+LIDGUARD_VERSION=0.1.0
+LABEL=io.ivy.lidguard.guard
+RESET_LABEL=io.ivy.lidguard.reset
+
+PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
+LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
+SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
+SYSADMINCTL=${LIDGUARD_SYSADMINCTL:-/usr/sbin/sysadminctl}
+GUARD=${LIDGUARD_GUARD:-/usr/local/libexec/lidguard-guard}
+PLIST=${LIDGUARD_PLIST:-/Library/LaunchDaemons/$LABEL.plist}
+RESET_PLIST=${LIDGUARD_RESET_PLIST:-$(dirname "$PLIST")/$RESET_LABEL.plist}
+STATE_DIR=${LIDGUARD_STATE_DIR:-/var/db/lidguard}
+LOG=${LIDGUARD_LOG:-/var/log/lidguard.log}
+CONF=${LIDGUARD_CONF:-/etc/lidguard.conf}
+OWNER=${LIDGUARD_OWNER:-root}
+GROUP=${LIDGUARD_GROUP:-wheel}
+TRUST_UID=${LIDGUARD_TRUST_UID:-0}
+
+usage() {
+  echo "usage: lidguard install | on [DURATION] | off | status | uninstall | version" >&2
+  echo "       DURATION: 90m, 2h or 1h30m (lid-closed running ends by itself after it)" >&2
+  exit 64
+}
+
+die() {
+  echo "lidguard: $*" >&2
+  exit 1
+}
+
+now() {
+  if [ -n "${LIDGUARD_NOW:-}" ]; then printf '%s\n' "$LIDGUARD_NOW"; else date +%s; fi
+}
+
+# Where this script really lives, following symlinks (Homebrew links bin/lidguard into its prefix). bash 3.2 and older
+# macOS readlink have no -f, so the links are followed by hand.
+script_dir() {
+  local path=$0 dir link
+  while [ -L "$path" ]; do
+    dir=$(cd "$(dirname "$path")" && pwd)
+    link=$(readlink "$path")
+    case "$link" in /*) path=$link ;; *) path="$dir/$link" ;; esac
+  done
+  cd "$(dirname "$path")" && pwd
+}
+
+HERE=$(script_dir)
+
+# The guard and the plist template shipped next to this script: a checkout (../libexec, ../launchd) or an install
+# prefix (../libexec, ../share/lidguard).
+source_guard() {
+  local f
+  for f in "${LIDGUARD_SOURCE_GUARD:-}" "$HERE/../libexec/lidguard-guard"; do
+    if [ -n "$f" ] && [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
+  done
+  return 1
+}
+
+# plist_template LABEL
+plist_template() {
+  local f
+  for f in "$HERE/../launchd/$1.plist" "$HERE/../share/lidguard/$1.plist"; do
+    if [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
+  done
+  return 1
+}
+
+# DURATION to seconds: 90m, 2h, 1h30m. Prints nothing for anything else.
+duration_seconds() {
+  local d=$1 h=0 m=0
+  case "$d" in
+    *[!0-9hm]* | '' | h* | m* | *hh* | *mm* | *m*h*) return 0 ;;
+  esac
+  case "$d" in
+    *h*m) h=${d%%h*}; m=${d#*h}; m=${m%m} ;;
+    *h) h=${d%h} ;;
+    *m) m=${d%m} ;;
+    *) return 0 ;;
+  esac
+  case "$h$m" in '' | *[!0-9]*) return 0 ;; esac
+  [ "${#h}" -le 4 ] && [ "${#m}" -le 6 ] || return 0
+  h=$((10#$h))
+  m=$((10#$m))
+  [ $((h * 3600 + m * 60)) -gt 0 ] || return 0
+  echo $((h * 3600 + m * 60))
+}
+
+guard_installed() {
+  [ -f "$PLIST" ] && [ -x "$GUARD" ] && "$LAUNCHCTL" print "system/$LABEL" >/dev/null 2>&1
+}
+
+sleep_disabled() {
+  "$PMSET" -g 2>/dev/null | awk '$1 == "SleepDisabled" { print $2; exit }' || true
+}
+
+config_value() {
+  local key=$1 fallback=$2 value
+  value=$("$GUARD" config 2>/dev/null | sed -n "s/^$key=//p" || true)
+  case "$value" in '' | *[!0-9]*) value=$fallback ;; esac
+  echo "$value"
+}
+
+# The screen lock: with sleep disabled and the lid closed the session stays unlocked until the display turns off and
+# the lock delay passes. Prints immediate, off, a number of seconds, or unknown.
+lock_setting() {
+  local out
+  out=$("$SYSADMINCTL" -screenLock status 2>&1 || true)
+  case "$out" in
+    *'screenLock delay is immediate'*) echo immediate ;;
+    *'screenLock is off'*) echo off ;;
+    *'screenLock delay is '*' seconds'*)
+      out=${out##*screenLock delay is }
+      out=${out%% seconds*}
+      case "$out" in '' | *[!0-9]*) echo unknown ;; *) echo "$out" ;; esac
+      ;;
+    *) echo unknown ;;
+  esac
+}
+
+interactive() {
+  [ -n "${LIDGUARD_INTERACTIVE:-}" ] || [ -t 0 ]
+}
+
+lock_check() {
+  local setting required said answer
+  setting=$(lock_setting)
+  [ "$setting" = immediate ] && return 0
+  required=$(config_value REQUIRE_IMMEDIATE_LOCK 1)
+  case "$setting" in
+    off) said="the screen lock is off" ;;
+    unknown) said="the screen lock setting could not be read" ;;
+    *) said="the screen locks only $setting s after the display turns off" ;;
+  esac
+  echo "lidguard: $said. With the lid closed and sleep off, opening the lid before the lock starts gives your unlocked session."
+  if [ "$setting" != unknown ] && interactive; then
+    printf 'Set the screen lock to immediate now? [Y/n] '
+    answer=""
+    read -r answer || true
+    case "$answer" in
+      n | N | no | No) ;;
+      *)
+        if "$SYSADMINCTL" -screenLock immediate -password -; then
+          echo "lidguard: the screen lock is now immediate"
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  if [ "$required" = 1 ]; then
+    echo "lidguard: not switched on. Set System Settings > Lock Screen > 'Require password after screen saver begins or display is turned off' to Immediately, or set REQUIRE_IMMEDIATE_LOCK=0 in $CONF." >&2
+    exit 1
+  fi
+  echo "lidguard: carrying on (REQUIRE_IMMEDIATE_LOCK=0); lock the screen yourself (Control-Command-Q) before closing the lid."
+}
+
+# Every directory from / down to DIR must belong to root and be closed to group and other writes (a sticky directory
+# such as /tmp aside), or a root LaunchDaemon would run a file someone else could replace.
+check_root_path() {
+  local dir=$1 owner perm
+  while :; do
+    if [ -e "$dir" ]; then
+      owner=$(stat -f %u "$dir")
+      perm=$(stat -f %Lp "$dir")
+      if [ "$owner" != 0 ] && [ "$owner" != "$TRUST_UID" ]; then
+        die "refused: $dir is not owned by root, so the root guard cannot live under it (set LIDGUARD_GUARD to a root-owned path)"
+      fi
+      case "$perm" in
+        1???) ;;
+        *[2367]? | *[2367]) die "refused: $dir is writable by group or others, so the root guard cannot live under it" ;;
+      esac
+    fi
+    [ "$dir" = / ] && return 0
+    dir=$(dirname "$dir")
+  done
+}
+
+# render_plist TEMPLATE OUT: the template with its paths filled in. Each path may hold only letters, digits and / . _ -
+# so nothing in it can break the XML or the reset job's shell line.
+render_plist() {
+  local template=$1 out=$2 p
+  for p in "$GUARD" "$PLIST" "$LOG" "$PMSET"; do
+    case "$p" in
+      /*) ;;
+      *) die "refused: $p is not an absolute path" ;;
+    esac
+    case "$p" in
+      *[!A-Za-z0-9/._-]*) die "refused: the path $p may hold only letters, digits and / . _ -" ;;
+    esac
+  done
+  sed -e "s#__GUARD__#$GUARD#g" -e "s#__GUARD_PLIST__#$PLIST#g" -e "s#__LOG__#$LOG#g" -e "s#__PMSET__#$PMSET#g" \
+    "$template" >"$out"
+}
+
+# The guard is copied to a root-owned path ($GUARD) rather than run from where this script lives, so removing the
+# package (a Homebrew uninstall, a deleted checkout) never leaves a root job pointing at a user-writable file. A second,
+# independent job ($RESET_LABEL) uses only /bin/sh and pmset: at boot and every 5 minutes it enables sleep again
+# whenever the guard or its plist is gone, so a half-removed lidguard cannot leave the Mac unable to sleep.
+do_install() {
+  local src template reset_template tmp tmp_reset
+  src=$(source_guard) || die "cannot find lidguard-guard next to this script ($HERE/../libexec)"
+  template=$(plist_template "$LABEL") || die "cannot find the LaunchDaemon template $LABEL.plist"
+  reset_template=$(plist_template "$RESET_LABEL") || die "cannot find the LaunchDaemon template $RESET_LABEL.plist"
+  check_root_path "$(dirname "$(dirname "$GUARD")")"
+  tmp=$(mktemp "${TMPDIR:-/tmp}/lidguard.plist.XXXXXX")
+  tmp_reset=$(mktemp "${TMPDIR:-/tmp}/lidguard.reset.XXXXXX")
+  render_plist "$template" "$tmp"
+  render_plist "$reset_template" "$tmp_reset"
+  echo "lidguard: installing the guard (your admin password is asked once)"
+  "$SUDO" install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$GUARD")"
+  check_root_path "$(dirname "$GUARD")"
+  "$SUDO" install -m 755 -o "$OWNER" -g "$GROUP" "$src" "$GUARD"
+  "$SUDO" install -d -m 755 -o "$OWNER" -g "$GROUP" "$STATE_DIR"
+  "$SUDO" install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$PLIST")"
+  "$SUDO" install -m 644 -o "$OWNER" -g "$GROUP" "$tmp" "$PLIST"
+  "$SUDO" install -m 644 -o "$OWNER" -g "$GROUP" "$tmp_reset" "$RESET_PLIST"
+  rm -f "$tmp" "$tmp_reset"
+  "$SUDO" "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
+  "$SUDO" "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
+  "$SUDO" "$LAUNCHCTL" bootstrap system "$PLIST" || die "launchctl could not load $PLIST"
+  "$SUDO" "$LAUNCHCTL" bootstrap system "$RESET_PLIST" || die "launchctl could not load $RESET_PLIST"
+  echo "lidguard: guard installed at $GUARD, runs every 30 s and at boot; log $LOG"
+}
+
+do_uninstall() {
+  if [ -x "$GUARD" ]; then
+    "$SUDO" "$GUARD" disarm || "$SUDO" "$PMSET" -a disablesleep 0
+  else
+    "$SUDO" "$PMSET" -a disablesleep 0
+  fi
+  "$SUDO" "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
+  "$SUDO" "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
+  "$SUDO" rm -f "$PLIST" "$RESET_PLIST" "$GUARD"
+  "$SUDO" rm -rf "$STATE_DIR"
+  echo "lidguard: guard removed and lid-closed running off. Left in place: the log ($LOG*) and $CONF if you made one."
+}
+
+do_on() {
+  local arg=${1:-} what
+  guard_installed || die "the guard is not installed, so nothing changed; run: lidguard install"
+  if [ -n "$arg" ]; then
+    what=$(duration_seconds "$arg")
+    if [ -z "$what" ]; then
+      echo "lidguard: '$arg' is not a duration; use 90m, 2h or 1h30m" >&2
+      exit 64
+    fi
+  else
+    what=indefinite
+  fi
+  lock_check
+  "$SUDO" "$GUARD" arm "$what"
+}
+
+do_off() {
+  if [ -x "$GUARD" ]; then
+    "$SUDO" "$GUARD" disarm
+  else
+    "$SUDO" "$PMSET" -a disablesleep 0
+    echo "off: closing the lid sleeps the Mac"
+  fi
+}
+
+do_status() {
+  local sd mode="" deadline="" t
+  sd=$(sleep_disabled)
+  if [ -r "$STATE_DIR/state" ]; then
+    mode=$(sed -n 's/^mode=\([a-z]*\)$/\1/p' "$STATE_DIR/state" | head -n 1)
+    deadline=$(sed -n 's/^deadline=\([0-9]*\)$/\1/p' "$STATE_DIR/state" | head -n 1)
+  fi
+  if [ "$sd" = 1 ]; then
+    case "$mode" in
+      timed)
+        t=$(date -r "$deadline" '+%H:%M' 2>/dev/null || echo "?")
+        echo "ON: the Mac keeps running with the lid closed until $t ($(( (deadline - $(now) + 59) / 60 )) min left)"
+        ;;
+      indefinite) echo "ON: the Mac keeps running with the lid closed until 'lidguard off' or the next restart" ;;
+      *) echo "ON without a lidguard state: sleep is disabled outside lidguard; the guard switches it off within 30 s" ;;
+    esac
+  elif [ "$sd" = 0 ]; then
+    echo "off: closing the lid sleeps the Mac"
+  else
+    echo "unknown: could not read the sleep setting from pmset"
+  fi
+  if guard_installed; then
+    echo "guard: installed ($GUARD, every 30 s)"
+  else
+    echo "guard: not installed (run: lidguard install)"
+  fi
+  if [ -r "$LOG" ]; then
+    echo "guard log ($LOG):"
+    tail -n 4 "$LOG" | sed 's/^/  /'
+  fi
+}
+
+case "${1:-status}" in
+  install) do_install ;;
+  uninstall) do_uninstall ;;
+  on) [ $# -le 2 ] || usage; do_on "${2:-}" ;;
+  off) do_off ;;
+  status) do_status ;;
+  version | --version) echo "lidguard $LIDGUARD_VERSION" ;;
+  help | -h | --help) usage ;;
+  *) usage ;;
+esac

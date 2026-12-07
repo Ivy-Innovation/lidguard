@@ -1,0 +1,14 @@
+Machine model: Mac00,0
+OS version: 25F84
+Boot arguments:
+Boot time: Mon Dec  7 08:00:00 2026
+
+
+
+*** Sampled system activity (Mon Dec  7 22:00:00 2026 +0000) (1001.50ms elapsed) ***
+
+
+**** Thermal pressure ****
+
+Current pressure level: Sleeping
+

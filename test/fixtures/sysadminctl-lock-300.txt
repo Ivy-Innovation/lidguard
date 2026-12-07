@@ -1,0 +1,1 @@
+2026-12-07 22:03:03.438 sysadminctl[100:200] screenLock delay is 300 seconds.

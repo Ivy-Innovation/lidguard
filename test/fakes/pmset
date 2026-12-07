@@ -1,0 +1,25 @@
+#!/bin/bash
+# Fake pmset: reads answer from $FAKE_DIR files (absent file: the command fails); changes are recorded in
+# $FAKE_DIR/actions and disablesleep is written back into pmset-g.txt so a read-back sees it.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+answer() {
+  [ -f "$d/$1" ] || exit 1
+  cat "$d/$1"
+  exit 0
+}
+case "$*" in
+  "-g") answer pmset-g.txt ;;
+  "-g batt") answer pmset-batt.txt ;;
+  "-g therm") answer pmset-therm.txt ;;
+esac
+echo "pmset $*" >>"$d/actions"
+[ -e "$d/fail-pmset" ] && exit 1
+if [ "${1:-}" = -a ] && [ "${2:-}" = disablesleep ]; then
+  [ -e "$d/pmset-stuck" ] && exit 0
+  if [ -f "$d/pmset-g.txt" ]; then
+    sed -E "s/^ SleepDisabled[[:space:]]+[01]/ SleepDisabled		${3:-}/" "$d/pmset-g.txt" >"$d/pmset-g.txt.new"
+    mv -f "$d/pmset-g.txt.new" "$d/pmset-g.txt"
+  fi
+fi
+exit 0

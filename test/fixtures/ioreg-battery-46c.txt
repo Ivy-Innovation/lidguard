@@ -1,0 +1,48 @@
++-o AppleSmartBattery  <class AppleSmartBattery, id 0x100000000, registered, matched, active, busy 0 (9 ms), retain 11>
+    {
+      "PostChargeWaitSeconds" = 120
+      "built-in" = Yes
+      "CurrentCapacity" = 28
+      "PackReserve" = 244
+      "PostDischargeWaitSeconds" = 120
+      "TimeRemaining" = 139
+      "ChargerConfiguration" = 4464
+      "IOGeneralInterest" = "IOCommand is not serializable"
+      "AtCriticalLevel" = No
+      "UpdateTime" = 1796673745
+      "Amperage" = 4176
+      "AppleRawCurrentCapacity" = 1828
+      "AbsoluteCapacity" = 0
+      "AvgTimeToFull" = 139
+      "ExternalConnected" = Yes
+      "ExternalChargeCapable" = Yes
+      "AppleRawBatteryVoltage" = 11787
+      "BootVoltage" = 0
+      "BatteryInstalled" = Yes
+      "IOReportLegendPublic" = Yes
+      "AppleRawExternalConnected" = Yes
+      "NominalChargeCapacity" = 7011
+      "FullPathUpdated" = 1796673632
+      "FullyCharged" = No
+      "DeadBatteryBootData" = {"ActivePayloads"=0}
+      "BootPathUpdated" = 1796238420
+      "DesignCycleCount9C" = 1000
+      "MaxCapacity" = 100
+      "InstantAmperage" = 4176
+      "GasGaugeFirmwareVersion" = 2
+      "AdapterInfo" = 0
+      "Location" = 0
+      "Temperature" = 4600
+      "AvgTimeToEmpty" = 65535
+      "SkipperNEIgnoreAtCritical" = No
+      "IsCharging" = Yes
+      "DesignCapacity" = 8694
+      "PermanentFailureStatus" = 0
+      "Voltage" = 11787
+      "UserVisiblePathUpdated" = 1796673745
+      "CycleCount" = 641
+      "AppleRawMaxCapacity" = 6767
+      "VirtualTemperature" = 3709
+    }
+    
+

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Fake powermetrics: answers from $FAKE_DIR/powermetrics.txt (absent file: the command fails).
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+[ -f "$d/powermetrics.txt" ] || exit 1
+cat "$d/powermetrics.txt"

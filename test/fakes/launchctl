@@ -1,0 +1,11 @@
+#!/bin/bash
+# Fake launchctl: asuser runs the rest of the line; print, bootstrap and bootout keep a loaded flag in $FAKE_DIR.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+case "${1:-}" in
+  asuser) echo "launchctl asuser $2" >>"$d/actions"; shift 2; exec "$@" ;;
+  print) [ -e "$d/launchctl-loaded" ] ;;
+  bootstrap) echo "launchctl $*" >>"$d/actions"; [ -e "$d/fail-bootstrap" ] && exit 5; touch "$d/launchctl-loaded" ;;
+  bootout) echo "launchctl $*" >>"$d/actions"; [ -e "$d/launchctl-loaded" ] || exit 3; rm -f "$d/launchctl-loaded" ;;
+  *) exit 64 ;;
+esac

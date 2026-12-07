@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  lidguard's independent reset: at load (so at every boot) and every 5 minutes, enable sleep again when the guard
+  (__GUARD__) or its LaunchDaemon plist (__GUARD_PLIST__) is gone. It uses only /bin/sh, test and pmset, so it still
+  works after the lidguard package itself has been removed. The paths reach the shell as $0 and $1, never as code.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.ivy.lidguard.reset</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>if [ -x "$0" ] &amp;&amp; [ -f "$1" ]; then exit 0; fi; exec "$2" -a disablesleep 0</string>
+    <string>__GUARD__</string>
+    <string>__GUARD_PLIST__</string>
+    <string>__PMSET__</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

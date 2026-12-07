@@ -1,0 +1,12 @@
+#!/bin/bash
+# Fake sysadminctl: the screen lock status answers on stderr from $FAKE_DIR/sysadminctl.txt; setting it records the
+# call and makes the status immediate.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+case "$*" in
+  "-screenLock status") [ -f "$d/sysadminctl.txt" ] || exit 1; cat "$d/sysadminctl.txt" >&2 ;;
+  "-screenLock immediate -password -")
+    echo "sysadminctl $*" >>"$d/actions"
+    echo 'sysadminctl[100:200] screenLock delay is immediate' >"$d/sysadminctl.txt" ;;
+  *) exit 64 ;;
+esac

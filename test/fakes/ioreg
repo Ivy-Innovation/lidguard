@@ -1,0 +1,11 @@
+#!/bin/bash
+# Fake ioreg: the battery and the lid answer from $FAKE_DIR (absent file: the command fails).
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+case "$*" in
+  *AppleSmartBattery*) f=ioreg-battery.txt ;;
+  *AppleClamshellState*) f=ioreg-lid.txt ;;
+  *) exit 1 ;;
+esac
+[ -f "$d/$f" ] || exit 1
+cat "$d/$f"

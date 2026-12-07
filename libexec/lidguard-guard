@@ -1,0 +1,774 @@
+#!/bin/bash
+# lidguard-guard: the root guard behind `lidguard`.
+#
+# launchd runs `lidguard-guard tick` as root every 30 seconds and once at load (so at every boot). The guard is the
+# only part of lidguard that changes `pmset disablesleep`:
+#
+#   lidguard-guard tick              one pass (the LaunchDaemon's; also the default with no arguments)
+#   lidguard-guard arm SECONDS       switch lid-closed running on for SECONDS (60 to MAX_HOURS hours)
+#   lidguard-guard arm indefinite    switch it on until `disarm` or the next restart
+#   lidguard-guard disarm            switch it off (sleep works normally again)
+#   lidguard-guard config            print the configuration in force and any lines that were not read
+#   lidguard-guard readings          take and print every reading once, changing nothing
+#   lidguard-guard version
+#
+# A pass resets `disablesleep 0` unless the state file says lid-closed running was switched on and that state is still
+# valid: a timed mode whose deadline has not passed, or an indefinite mode set in this boot session. A missing,
+# unreadable or corrupt state counts as off. While it is on, the guard reads thermal pressure, the battery's
+# temperature and charge, the power source and the lid, and switches it off with a notification when a rule trips;
+# see README.md for the rules and their defaults.
+#
+# Every system command and path can be overridden through LIDGUARD_* environment variables so the test suite runs
+# against fakes in a temporary directory. launchd starts the guard with a clean environment, so in a real install the
+# defaults below are what run.
+#
+# Exit status: 0 done, 1 an action failed, 2 refused (arm only), 64 usage.
+
+set -euo pipefail
+umask 022
+export LC_ALL=C
+
+LIDGUARD_VERSION=0.1.0
+
+PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
+IOREG=${LIDGUARD_IOREG:-/usr/sbin/ioreg}
+POWERMETRICS=${LIDGUARD_POWERMETRICS:-/usr/bin/powermetrics}
+OSASCRIPT=${LIDGUARD_OSASCRIPT:-/usr/bin/osascript}
+LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
+SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
+SYSCTL=${LIDGUARD_SYSCTL:-/usr/sbin/sysctl}
+CONSOLE=${LIDGUARD_CONSOLE:-/dev/console}
+CONF=${LIDGUARD_CONF:-/etc/lidguard.conf}
+STATE_DIR=${LIDGUARD_STATE_DIR:-/var/db/lidguard}
+LOG=${LIDGUARD_LOG:-/var/log/lidguard.log}
+LOG_MAX_BYTES=${LIDGUARD_LOG_MAX_BYTES:-1048576}
+LOG_KEEP=3
+TRUST_UID=${LIDGUARD_TRUST_UID:-0}
+
+STATE="$STATE_DIR/state"
+LID_TEMPS="$STATE_DIR/lid-temps"
+LAPTOP_MARK="$STATE_DIR/laptop"
+CONFIG_NOTES="$STATE_DIR/config-notes"
+LOCK_DIR="$STATE_DIR/lock"
+LID_SAMPLES_MAX=240
+
+now() {
+  if [ -n "${LIDGUARD_NOW:-}" ]; then printf '%s\n' "$LIDGUARD_NOW"; else date +%s; fi
+}
+NOW=$(now)
+case "$NOW" in '' | *[!0-9]*) echo "lidguard-guard: LIDGUARD_NOW is not a number" >&2; exit 64 ;; esac
+
+is_uint() {
+  case "${1:-}" in '' | *[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 12 ]
+}
+
+# ------------------------------------------------------------------------------------------------------------ the log
+
+rotate_log() {
+  local size i
+  [ -f "$LOG" ] || return 0
+  size=$(stat -f %z "$LOG" 2>/dev/null || echo 0)
+  is_uint "$size" || return 0
+  [ "$size" -gt "$LOG_MAX_BYTES" ] || return 0
+  i=$LOG_KEEP
+  while [ "$i" -gt 1 ]; do
+    [ -f "$LOG.$((i - 1))" ] && mv -f "$LOG.$((i - 1))" "$LOG.$i"
+    i=$((i - 1))
+  done
+  mv -f "$LOG" "$LOG.1"
+}
+
+log() {
+  local stamp
+  stamp=$(date -r "$NOW" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "$NOW")
+  rotate_log || true
+  printf '%s %s\n' "$stamp" "$*" >>"$LOG" 2>/dev/null || printf '%s %s\n' "$stamp" "$*" >&2
+}
+
+# ---------------------------------------------------------------------------------------------------------- the config
+
+CFG_KEYS="MAX_HOURS THERMAL_HEAVY_SECONDS BATTERY_HOT_C BATTERY_WARM_C BATTERY_WARM_SECONDS BATTERY_LOW_PCT LID_RISE_C LID_RISE_SECONDS UNREAD_SECONDS INTEL_SPEED_HEAVY_PCT REQUIRE_IMMEDIATE_LOCK NOTIFY"
+
+# key default low high
+cfg_spec() {
+  case "$1" in
+    MAX_HOURS) echo "12 1 24" ;;
+    THERMAL_HEAVY_SECONDS) echo "60 0 300" ;;
+    BATTERY_HOT_C) echo "45 35 50" ;;
+    BATTERY_WARM_C) echo "42 30 47" ;;
+    BATTERY_WARM_SECONDS) echo "90 0 600" ;;
+    BATTERY_LOW_PCT) echo "15 5 50" ;;
+    LID_RISE_C) echo "5 1 15" ;;
+    LID_RISE_SECONDS) echo "600 60 3600" ;;
+    UNREAD_SECONDS) echo "60 30 300" ;;
+    INTEL_SPEED_HEAVY_PCT) echo "50 10 99" ;;
+    REQUIRE_IMMEDIATE_LOCK) echo "1 0 1" ;;
+    NOTIFY) echo "1 0 1" ;;
+    *) return 1 ;;
+  esac
+}
+
+cfg_default() {
+  local spec
+  spec=$(cfg_spec "$1")
+  echo "${spec%% *}"
+}
+
+CONFIG_NOTE_TEXT=""
+note() {
+  CONFIG_NOTE_TEXT="${CONFIG_NOTE_TEXT}config: $*
+"
+}
+
+# Parse the config file line by line. It is never sourced: a line is read only as KEY=digits for a known key, within
+# that key's bounds; anything else is named in a note and the default stands.
+load_config() {
+  local key spec def lo hi line n value perm owner
+  for key in $CFG_KEYS; do
+    eval "CFG_$key=\$(cfg_default $key)"
+  done
+  CONFIG_NOTE_TEXT=""
+  [ -e "$CONF" ] || return 0
+  if [ ! -f "$CONF" ] || [ -L "$CONF" ]; then
+    note "$CONF is not a regular file; the defaults are used"
+    return 0
+  fi
+  owner=$(stat -f %u "$CONF" 2>/dev/null || echo "")
+  perm=$(stat -f %Lp "$CONF" 2>/dev/null || echo "")
+  if [ "$owner" != "$TRUST_UID" ]; then
+    note "$CONF is not owned by uid $TRUST_UID; the defaults are used"
+    return 0
+  fi
+  case "$perm" in
+    *[2367]? | *[2367]) note "$CONF is writable by group or others; the defaults are used"; return 0 ;;
+  esac
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%$'\r'}
+    # trim leading and trailing blanks
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    case "$line" in '' | '#'*) continue ;; esac
+    case "$line" in
+      *=*) key=${line%%=*}; value=${line#*=} ;;
+      *) note "line $n is not KEY=value; ignored"; continue ;;
+    esac
+    key="${key%"${key##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    if ! spec=$(cfg_spec "$key"); then
+      note "line $n: unknown key; ignored"
+      continue
+    fi
+    read -r def lo hi <<EOF
+$spec
+EOF
+    if ! is_uint "$value"; then
+      note "line $n: $key is not a whole number; the default $def is used"
+      continue
+    fi
+    value=$((10#$value))
+    if [ "$value" -lt "$lo" ] || [ "$value" -gt "$hi" ]; then
+      note "line $n: $key $value is outside $lo to $hi; the default $def is used"
+      continue
+    fi
+    eval "CFG_$key=\$value"
+  done <"$CONF"
+  if [ "$CFG_BATTERY_WARM_C" -ge "$CFG_BATTERY_HOT_C" ]; then
+    note "BATTERY_WARM_C is not below BATTERY_HOT_C; both defaults are used"
+    CFG_BATTERY_WARM_C=$(cfg_default BATTERY_WARM_C)
+    CFG_BATTERY_HOT_C=$(cfg_default BATTERY_HOT_C)
+  fi
+  return 0
+}
+
+# Log the config notes only when they change, so a bad line costs one log entry, not one every pass.
+log_config_notes() {
+  local previous=""
+  [ -f "$CONFIG_NOTES" ] && previous=$(cat "$CONFIG_NOTES" 2>/dev/null || true)
+  if [ "$previous" != "$(printf '%s' "$CONFIG_NOTE_TEXT")" ]; then
+    if [ -n "$CONFIG_NOTE_TEXT" ]; then
+      while IFS= read -r line; do
+        if [ -n "$line" ]; then log "$line"; fi
+      done <<EOF
+$CONFIG_NOTE_TEXT
+EOF
+      printf '%s' "$CONFIG_NOTE_TEXT" >"$CONFIG_NOTES" 2>/dev/null || true
+    else
+      rm -f "$CONFIG_NOTES"
+    fi
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------- the lock
+
+LOCK_HELD=0
+release_lock() {
+  if [ "$LOCK_HELD" = 1 ]; then rm -rf "$LOCK_DIR"; LOCK_HELD=0; fi
+}
+
+# take_lock TRIES: one try every half second. A lock whose holder is gone is taken over.
+take_lock() {
+  local tries=$1 holder
+  while :; do
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      echo "$$" >"$LOCK_DIR/pid"
+      LOCK_HELD=1
+      trap release_lock EXIT
+      return 0
+    fi
+    holder=$(cat "$LOCK_DIR/pid" 2>/dev/null || echo "")
+    if ! is_uint "$holder" || ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$LOCK_DIR"
+      continue
+    fi
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return 1
+    sleep 0.5
+  done
+}
+
+# ------------------------------------------------------------------------------------------------------- the readings
+
+boot_id() {
+  local id
+  id=$("$SYSCTL" -n kern.bootsessionuuid 2>/dev/null || true)
+  case "$id" in '' | *[!A-Za-z0-9-]*) id="" ;; esac
+  if [ -z "$id" ]; then
+    id=$("$SYSCTL" -n kern.boottime 2>/dev/null | sed -n 's/.*sec = \([0-9][0-9]*\).*/boottime-\1/p' || true)
+  fi
+  printf '%s\n' "$id"
+}
+
+# SleepDisabled from `pmset -g`: 0, 1 or empty when unreadable.
+read_sleep_disabled() {
+  local out
+  out=$("$PMSET" -g 2>/dev/null) || { echo ""; return 0; }
+  printf '%s\n' "$out" | awk '$1 == "SleepDisabled" && ($2 == "0" || $2 == "1") { print $2; exit }'
+}
+
+# Thermal pressure. Apple silicon and recent Intel Macs report a pressure level through powermetrics (root only);
+# where it does not, `pmset -g therm` gives the CPU speed limit and the thermal warning level, which map onto the same
+# scale. Sets THERMAL (Nominal, Moderate, Heavy, Trapping, Sleeping or empty) and THERMAL_FROM.
+read_thermal() {
+  local out level speed warn
+  THERMAL=""
+  THERMAL_FROM=""
+  out=$("$POWERMETRICS" -n 1 -i 1000 --samplers thermal 2>/dev/null) || out=""
+  level=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*Current pressure level:[[:space:]]*\([A-Za-z]*\)[[:space:]]*$/\1/p' | head -n 1)
+  case "$level" in
+    Nominal | Moderate | Heavy | Trapping | Sleeping) THERMAL=$level; THERMAL_FROM=powermetrics; return 0 ;;
+  esac
+  # On Apple silicon `pmset -g therm` reports nothing useful, so it is no stand-in there: the reading stays missing.
+  if [ "$("$SYSCTL" -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then return 0; fi
+  out=$("$PMSET" -g therm 2>/dev/null) || return 0
+  speed=$(printf '%s\n' "$out" | awk -F= '/CPU_Speed_Limit/ { gsub(/[^0-9]/, "", $2); print $2; exit }')
+  warn=$(printf '%s\n' "$out" | awk 'tolower($0) ~ /thermal warning level/ && !/No thermal warning level/ {
+           for (i = NF; i > 0; i--) { v = $i; gsub(/[^0-9]/, "", v); if (v != "") { print v; exit } } }')
+  if [ -z "$speed" ] && [ -z "$warn" ] && ! printf '%s\n' "$out" | grep -q 'No thermal warning level has been recorded'; then
+    return 0
+  fi
+  is_uint "$speed" || speed=100
+  is_uint "$warn" || warn=0
+  level=Nominal
+  if [ "$speed" -lt 100 ]; then level=Moderate; fi
+  if [ "$speed" -le "$CFG_INTEL_SPEED_HEAVY_PCT" ]; then level=Heavy; fi
+  if [ "$warn" -ge 1 ]; then level=Heavy; fi
+  if [ "$warn" -ge 5 ]; then level=Trapping; fi
+  THERMAL=$level
+  THERMAL_FROM=therm
+}
+
+# Power source and charge from `pmset -g batt`. Sets SOURCE (mains, battery or empty), PCT and HAS_INTERNAL.
+read_batt() {
+  local out from
+  SOURCE=""
+  PCT=""
+  HAS_INTERNAL=0
+  out=$("$PMSET" -g batt 2>/dev/null) || return 0
+  from=$(printf '%s\n' "$out" | sed -n "s/^Now drawing from '\\([^']*\\)'.*/\\1/p" | head -n 1)
+  case "$from" in
+    'AC Power') SOURCE=mains ;;
+    'Battery Power' | 'UPS Power') SOURCE=battery ;;
+  esac
+  if printf '%s\n' "$out" | grep -q 'InternalBattery'; then
+    HAS_INTERNAL=1
+    PCT=$(printf '%s\n' "$out" | sed -n 's/.*InternalBattery-[0-9]*.*[[:space:]]\([0-9][0-9]*\)%;.*/\1/p' | head -n 1)
+    if ! is_uint "$PCT" || [ "$PCT" -gt 100 ]; then PCT=""; fi
+  fi
+}
+
+# Battery temperature from AppleSmartBattery, in hundredths of a degree Celsius on both Apple silicon and Intel. Sets
+# TEMP_CC (empty when unreadable) and BATTERY_FOUND (1 when the battery reports itself present).
+read_battery() {
+  local out
+  TEMP_CC=""
+  BATTERY_FOUND=0
+  out=$("$IOREG" -r -n AppleSmartBattery 2>/dev/null) || return 0
+  printf '%s\n' "$out" | grep -q '"BatteryInstalled" = Yes' && BATTERY_FOUND=1
+  TEMP_CC=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"Temperature" = \([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1)
+  if is_uint "$TEMP_CC" && [ "$TEMP_CC" -gt 0 ] && [ "$TEMP_CC" -lt 10000 ]; then
+    BATTERY_FOUND=1
+  else
+    TEMP_CC=""
+  fi
+}
+
+# The lid from IOPMrootDomain's AppleClamshellState. Sets LID (closed, open or empty).
+read_lid() {
+  local out state
+  LID=""
+  out=$("$IOREG" -r -k AppleClamshellState -d 4 2>/dev/null) || return 0
+  state=$(printf '%s\n' "$out" | sed -n 's/.*"AppleClamshellState" = \([A-Za-z]*\).*/\1/p' | head -n 1)
+  case "$state" in Yes) LID=closed ;; No) LID=open ;; esac
+}
+
+# Every reading, plus MISSING: the readings the rules need that this pass could not take. A Mac counts as a laptop when
+# it shows a battery or a lid now, or ever did (remembered in the state directory), so a laptop whose battery stops
+# answering is not mistaken for a desktop.
+take_readings() {
+  SD=$(read_sleep_disabled)
+  read_thermal
+  read_batt
+  read_battery
+  read_lid
+  LAPTOP=0
+  if [ "$HAS_INTERNAL" = 1 ] || [ "$BATTERY_FOUND" = 1 ] || [ -n "$LID" ]; then
+    LAPTOP=1
+    [ -f "$LAPTOP_MARK" ] || touch "$LAPTOP_MARK" 2>/dev/null || true
+  elif [ -f "$LAPTOP_MARK" ]; then
+    LAPTOP=1
+  fi
+  MISSING=""
+  [ -n "$THERMAL" ] || MISSING="$MISSING thermal-pressure"
+  [ -n "$SD" ] || MISSING="$MISSING sleep-setting"
+  [ -n "$SOURCE" ] || MISSING="$MISSING power-source"
+  if [ "$LAPTOP" = 1 ]; then
+    [ -n "$TEMP_CC" ] || MISSING="$MISSING battery-temperature"
+    [ -n "$LID" ] || MISSING="$MISSING lid"
+    if [ "$SOURCE" = battery ] && [ -z "$PCT" ]; then MISSING="$MISSING charge"; fi
+  fi
+  MISSING=${MISSING# }
+}
+
+celsius() {
+  printf '%d.%02d' $(($1 / 100)) $(($1 % 100))
+}
+
+readings_line() {
+  local temp="n/a" pct="n/a" lid="n/a"
+  if [ "$LAPTOP" = 1 ]; then
+    temp="?"; pct="?"; lid="?"
+    [ -n "$TEMP_CC" ] && temp="$(celsius "$TEMP_CC") C"
+    [ -n "$PCT" ] && pct="$PCT%"
+    [ -n "$LID" ] && lid=$LID
+  fi
+  printf 'thermal=%s%s battery=%s charge=%s power=%s lid=%s sleep-disabled=%s' \
+    "${THERMAL:-?}" "${THERMAL_FROM:+ ($THERMAL_FROM)}" "$temp" "$pct" "${SOURCE:-?}" "$lid" "${SD:-?}"
+}
+
+# ---------------------------------------------------------------------------------------------------------- the state
+
+clear_memory() {
+  S_HEAVY_SINCE=""
+  S_WARM_SINCE=""
+  S_UNREAD_SINCE=""
+  S_CLOSURE_DONE=0
+}
+
+# Read the state file strictly. Sets ARMED (1 or 0) and STATE_WHY (why it is not armed, when there was a state).
+load_state() {
+  local line key value seen_mode="" seen_since=""
+  ARMED=0
+  STATE_WHY=""
+  S_MODE=""
+  S_SINCE=""
+  S_DEADLINE=""
+  S_BOOT=""
+  clear_memory
+  [ -e "$STATE" ] || return 0
+  if [ ! -f "$STATE" ] || [ -L "$STATE" ]; then STATE_WHY=corrupt; return 0; fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in *=*) ;; *) STATE_WHY=corrupt; return 0 ;; esac
+    key=${line%%=*}
+    value=${line#*=}
+    case "$value" in *[!A-Za-z0-9-]*) STATE_WHY=corrupt; return 0 ;; esac
+    case "$key" in
+      version) [ "$value" = 1 ] || { STATE_WHY=corrupt; return 0; } ;;
+      mode) S_MODE=$value; seen_mode=1 ;;
+      since) S_SINCE=$value; seen_since=1 ;;
+      deadline) S_DEADLINE=$value ;;
+      boot) S_BOOT=$value ;;
+      heavy_since) S_HEAVY_SINCE=$value ;;
+      warm_since) S_WARM_SINCE=$value ;;
+      unread_since) S_UNREAD_SINCE=$value ;;
+      closure_done) S_CLOSURE_DONE=$value ;;
+      *) STATE_WHY=corrupt; return 0 ;;
+    esac
+  done <"$STATE"
+  if [ -z "$seen_mode" ] || [ -z "$seen_since" ] || ! is_uint "$S_SINCE"; then STATE_WHY=corrupt; return 0; fi
+  for value in "$S_HEAVY_SINCE" "$S_WARM_SINCE" "$S_UNREAD_SINCE"; do
+    if [ -n "$value" ] && ! is_uint "$value"; then STATE_WHY=corrupt; return 0; fi
+  done
+  case "$S_CLOSURE_DONE" in 0 | 1) ;; *) STATE_WHY=corrupt; return 0 ;; esac
+  case "$S_MODE" in
+    timed)
+      is_uint "$S_DEADLINE" || { STATE_WHY=corrupt; return 0; }
+      if [ "$NOW" -ge "$S_DEADLINE" ]; then STATE_WHY=expired; fi
+      ARMED=1
+      ;;
+    indefinite)
+      if [ -z "$S_BOOT" ] || [ "$S_BOOT" != "$(boot_id)" ]; then STATE_WHY=rebooted; return 0; fi
+      ARMED=1
+      ;;
+    *) STATE_WHY=corrupt; return 0 ;;
+  esac
+}
+
+save_state() {
+  local tmp="$STATE_DIR/.state.$$"
+  {
+    echo "version=1"
+    echo "mode=$S_MODE"
+    echo "since=$S_SINCE"
+    [ -n "$S_DEADLINE" ] && echo "deadline=$S_DEADLINE"
+    [ -n "$S_BOOT" ] && echo "boot=$S_BOOT"
+    echo "heavy_since=$S_HEAVY_SINCE"
+    echo "warm_since=$S_WARM_SINCE"
+    echo "unread_since=$S_UNREAD_SINCE"
+    echo "closure_done=$S_CLOSURE_DONE"
+  } >"$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$STATE"
+}
+
+drop_state() {
+  rm -f "$STATE" "$LID_TEMPS"
+  ARMED=0
+}
+
+# -------------------------------------------------------------------------------------------------------- the actions
+
+# Pass the text to osascript as an argument, read by `on run argv`, so it is never part of the AppleScript source.
+notify() {
+  local text=$1 console user uid
+  [ "$CFG_NOTIFY" = 1 ] || return 0
+  console=$(stat -f '%Su %u' "$CONSOLE" 2>/dev/null) || return 0
+  user=${console% *}
+  uid=${console##* }
+  case "$user" in '' | root | loginwindow | _mbsetupuser | *[!a-z0-9_.-]*) return 0 ;; esac
+  case "$user" in [a-z_]*) ;; *) return 0 ;; esac
+  is_uint "$uid" || return 0
+  [ "$uid" -gt 0 ] || return 0
+  "$LAUNCHCTL" asuser "$uid" "$SUDO" -n -u "$user" "$OSASCRIPT" \
+    -e 'on run argv' \
+    -e 'display notification (item 1 of argv) with title "lidguard" sound name "Funk"' \
+    -e 'end run' \
+    "$text" >/dev/null 2>&1 || true
+}
+
+# Set disablesleep and read it back. Returns 1 when the read-back does not show the wanted value.
+set_sleep_disabled() {
+  local want=$1 got
+  "$PMSET" -a disablesleep "$want" >/dev/null 2>&1 || true
+  got=$(read_sleep_disabled)
+  SD_AFTER=${got:-unreadable}
+  [ "$got" = "$want" ]
+}
+
+# Switch lid-closed running off for REASON (a rule's name) with DETAIL, then sleep at once if the lid is closed.
+switch_off() {
+  local reason=$1 detail=$2 ok=0
+  drop_state
+  set_sleep_disabled 0 || ok=1
+  log "OFF ($reason): $detail"
+  if [ "$ok" = 0 ]; then
+    notify "Lid-closed running switched off: $detail"
+  else
+    log "ERROR: disablesleep still reads ${SD_AFTER:-1} after switching off; trying again next pass"
+    notify "Lid-closed running could not be switched off ($detail). Open the lid or run: sudo pmset -a disablesleep 0"
+  fi
+  if [ "${LID:-}" = closed ]; then
+    "$PMSET" sleepnow >/dev/null 2>&1 || true
+  fi
+  return "$ok"
+}
+
+# ---------------------------------------------------------------------------------------------------------- the rules
+
+# Update the rules' windows from this pass's readings.
+update_windows() {
+  if [ "$THERMAL" = Heavy ]; then
+    [ -n "$S_HEAVY_SINCE" ] || S_HEAVY_SINCE=$NOW
+  else
+    S_HEAVY_SINCE=""
+  fi
+  if [ -n "$TEMP_CC" ] && [ "$TEMP_CC" -ge $((CFG_BATTERY_WARM_C * 100)) ]; then
+    [ -n "$S_WARM_SINCE" ] || S_WARM_SINCE=$NOW
+  else
+    S_WARM_SINCE=""
+  fi
+  if [ -n "$MISSING" ]; then
+    [ -n "$S_UNREAD_SINCE" ] || S_UNREAD_SINCE=$NOW
+  else
+    S_UNREAD_SINCE=""
+  fi
+  # the closed-lid samples: kept while the lid is closed on battery, pruned to the window
+  if [ "$LID" = closed ] && [ "$SOURCE" = battery ] && [ -n "$TEMP_CC" ]; then
+    {
+      if [ -f "$LID_TEMPS" ]; then
+        awk -v now="$NOW" -v win="$CFG_LID_RISE_SECONDS" \
+          'NF == 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && now - $1 <= win && $1 <= now' "$LID_TEMPS"
+      fi
+      echo "$NOW $TEMP_CC"
+    } | tail -n "$LID_SAMPLES_MAX" >"$LID_TEMPS.new"
+    mv -f "$LID_TEMPS.new" "$LID_TEMPS"
+  else
+    rm -f "$LID_TEMPS"
+  fi
+}
+
+# The rise over the window: the latest sample less the lowest (the earliest of equal lows). Prints "rise_cc seconds".
+lid_rise() {
+  [ -f "$LID_TEMPS" ] || { echo "0 0"; return 0; }
+  awk 'NR == 1 || $2 < low { low = $2; at = $1 } { last = $2; t = $1 } END { if (NR < 2) print "0 0"; else print last - low, t - at }' "$LID_TEMPS"
+}
+
+# The first rule that trips, in the order below. Sets TRIP_REASON and TRIP_DETAIL, or leaves TRIP_REASON empty.
+check_rules() {
+  local rise over
+  TRIP_REASON=""
+  TRIP_DETAIL=""
+  case "$THERMAL" in
+    Trapping | Sleeping) TRIP_REASON="thermal-critical"; TRIP_DETAIL="thermal pressure $THERMAL"; return 0 ;;
+  esac
+  if [ -n "$TEMP_CC" ] && [ "$TEMP_CC" -ge $((CFG_BATTERY_HOT_C * 100)) ]; then
+    TRIP_REASON="battery-hot"; TRIP_DETAIL="battery at $(celsius "$TEMP_CC") C (limit $CFG_BATTERY_HOT_C C)"; return 0
+  fi
+  if [ "$SOURCE" = battery ] && [ -n "$PCT" ] && [ "$PCT" -le "$CFG_BATTERY_LOW_PCT" ]; then
+    TRIP_REASON="battery-low"; TRIP_DETAIL="charge at $PCT% on battery (floor $CFG_BATTERY_LOW_PCT%)"; return 0
+  fi
+  if [ -n "$S_HEAVY_SINCE" ] && [ $((NOW - S_HEAVY_SINCE)) -ge "$CFG_THERMAL_HEAVY_SECONDS" ]; then
+    TRIP_REASON="thermal-heavy"; TRIP_DETAIL="thermal pressure Heavy for $((NOW - S_HEAVY_SINCE)) s"; return 0
+  fi
+  if [ -n "$S_WARM_SINCE" ] && [ $((NOW - S_WARM_SINCE)) -ge "$CFG_BATTERY_WARM_SECONDS" ]; then
+    TRIP_REASON="battery-warm"
+    TRIP_DETAIL="battery at or over $CFG_BATTERY_WARM_C C for $((NOW - S_WARM_SINCE)) s"
+    return 0
+  fi
+  read -r rise over <<EOF
+$(lid_rise)
+EOF
+  if [ "$rise" -ge $((CFG_LID_RISE_C * 100)) ]; then
+    TRIP_REASON="lid-warming"
+    TRIP_DETAIL="lid closed on battery and the battery warmed $(celsius "$rise") C in $((over / 60)) min (in a bag?)"
+    return 0
+  fi
+  if [ -n "$S_UNREAD_SINCE" ] && [ $((NOW - S_UNREAD_SINCE)) -ge "$CFG_UNREAD_SECONDS" ]; then
+    TRIP_REASON="unread"; TRIP_DETAIL="could not read $MISSING for $((NOW - S_UNREAD_SINCE)) s"; return 0
+  fi
+  if [ "$S_MODE" = timed ] && [ "$NOW" -ge "$S_DEADLINE" ]; then
+    TRIP_REASON="timer"; TRIP_DETAIL="the timer ran out"; return 0
+  fi
+  return 0
+}
+
+# Why an arm is refused on these readings, or nothing. A windowed rule whose condition holds now refuses too, so
+# switching on is never one window away from switching off.
+arm_block() {
+  if [ -n "$MISSING" ]; then echo "cannot read: $MISSING"; return 0; fi
+  case "$THERMAL" in
+    Trapping | Sleeping) echo "thermal pressure is $THERMAL"; return 0 ;;
+    Heavy) echo "thermal pressure is Heavy"; return 0 ;;
+  esac
+  if [ -n "$TEMP_CC" ] && [ "$TEMP_CC" -ge $((CFG_BATTERY_WARM_C * 100)) ]; then
+    echo "the battery is at $(celsius "$TEMP_CC") C (warm mark $CFG_BATTERY_WARM_C C)"
+    return 0
+  fi
+  if [ "$SOURCE" = battery ] && [ -n "$PCT" ] && [ "$PCT" -le "$CFG_BATTERY_LOW_PCT" ]; then
+    echo "the charge is $PCT% on battery (floor $CFG_BATTERY_LOW_PCT%)"
+    return 0
+  fi
+  return 0
+}
+
+# --------------------------------------------------------------------------------------------------------- the verbs
+
+need_root() {
+  if [ "$(id -u)" != 0 ] && [ -z "${LIDGUARD_ALLOW_NONROOT:-}" ]; then
+    echo "lidguard-guard: $1 runs as root (use: sudo lidguard ...)" >&2
+    exit 64
+  fi
+}
+
+prepare() {
+  mkdir -p "$STATE_DIR"
+  load_config
+  log_config_notes
+}
+
+tick() {
+  need_root tick
+  prepare
+  if ! take_lock 10; then
+    log "another lidguard-guard holds the lock; this pass is skipped"
+    return 0
+  fi
+  load_state
+  case "$STATE_WHY" in
+    corrupt)
+      log "the state file is unreadable or corrupt; lid-closed running counts as off"
+      drop_state
+      ;;
+    rebooted)
+      log "the Mac restarted since lid-closed running was switched on until further notice; that mode ends at a restart"
+      drop_state
+      ;;
+  esac
+
+  if [ "$ARMED" = 0 ]; then
+    rm -f "$LID_TEMPS"
+    SD=$(read_sleep_disabled)
+    if [ "$SD" != 0 ]; then
+      if set_sleep_disabled 0; then
+        log "RESET: sleep was disabled (read ${SD:-unreadable}) with lid-closed running off (a restart, a crash or a manual pmset); sleep is enabled again"
+        [ "$SD" = 1 ] && notify "Sleep was disabled without lidguard asking for it. It is enabled again."
+      else
+        log "ERROR: could not enable sleep (disablesleep reads ${SD:-unreadable}); trying again next pass"
+        return 1
+      fi
+    fi
+    return 0
+  fi
+
+  take_readings
+  if [ "$SD" = 0 ]; then
+    log "sleep was enabled outside lidguard (pmset disablesleep 0); lid-closed running is off"
+    drop_state
+    return 0
+  fi
+  update_windows
+  local till=""
+  if [ "$S_MODE" = timed ]; then till=" until $(date -r "$S_DEADLINE" '+%H:%M')"; fi
+  log "pass: $(readings_line) mode=$S_MODE$till"
+  check_rules
+  if [ -n "$TRIP_REASON" ]; then
+    switch_off "$TRIP_REASON" "$TRIP_DETAIL"
+    return $?
+  fi
+  if [ "$LID" = closed ]; then
+    if [ "$S_CLOSURE_DONE" != 1 ]; then
+      "$PMSET" displaysleepnow >/dev/null 2>&1 || true
+      S_CLOSURE_DONE=1
+      log "lid closed: display off, so the screen lock starts"
+    fi
+  else
+    S_CLOSURE_DONE=0
+  fi
+  save_state
+  return 0
+}
+
+arm() {
+  local what=${1:-} block
+  need_root arm
+  prepare
+  case "$what" in
+    indefinite) ;;
+    '' | *[!0-9]*) echo "lidguard-guard: arm takes a number of seconds or 'indefinite'" >&2; exit 64 ;;
+    *)
+      if ! is_uint "$what" || [ "$what" -lt 60 ] || [ "$what" -gt $((CFG_MAX_HOURS * 3600)) ]; then
+        echo "lidguard-guard: refused: the duration must be 1 minute to $CFG_MAX_HOURS hours (MAX_HOURS)" >&2
+        log "REFUSED on: duration $what s is outside 60 s to $CFG_MAX_HOURS h"
+        exit 2
+      fi
+      ;;
+  esac
+  if ! take_lock 20; then
+    echo "lidguard-guard: another lidguard-guard is running; try again" >&2
+    exit 1
+  fi
+  load_state
+  take_readings
+  block=$(arm_block)
+  if [ -n "$block" ]; then
+    echo "lidguard-guard: refused: $block ($(readings_line))" >&2
+    log "REFUSED on: $block"
+    exit 2
+  fi
+  S_SINCE=$NOW
+  if [ "$what" = indefinite ]; then
+    S_MODE=indefinite
+    S_DEADLINE=""
+    S_BOOT=$(boot_id)
+    if [ -z "$S_BOOT" ]; then
+      echo "lidguard-guard: refused: cannot read the boot session, so an open-ended mode could outlive a restart" >&2
+      log "REFUSED on: the boot session is unreadable"
+      exit 2
+    fi
+  else
+    S_MODE=timed
+    S_DEADLINE=$((NOW + what))
+    S_BOOT=""
+  fi
+  clear_memory
+  rm -f "$LID_TEMPS"
+  save_state
+  if ! set_sleep_disabled 1; then
+    drop_state
+    set_sleep_disabled 0 || true
+    echo "lidguard-guard: pmset did not take disablesleep 1; nothing changed" >&2
+    log "ERROR: disablesleep did not read 1 after setting it; left off"
+    exit 1
+  fi
+  if [ "$S_MODE" = timed ]; then
+    log "ON: until $(date -r "$S_DEADLINE" '+%Y-%m-%d %H:%M') ($((what / 60)) min); $(readings_line)"
+    echo "on: the Mac keeps running with the lid closed until $(date -r "$S_DEADLINE" '+%H:%M') at the latest"
+  else
+    log "ON: until switched off or the next restart; $(readings_line)"
+    echo "on: the Mac keeps running with the lid closed until 'lidguard off' or the next restart"
+  fi
+}
+
+disarm() {
+  need_root disarm
+  prepare
+  take_lock 20 || true
+  drop_state
+  if set_sleep_disabled 0; then
+    log "OFF (asked): switched off by the user"
+    echo "off: closing the lid sleeps the Mac"
+  else
+    log "ERROR: disablesleep did not read 0 after switching off"
+    echo "lidguard-guard: pmset did not take disablesleep 0; run: sudo pmset -a disablesleep 0" >&2
+    exit 1
+  fi
+}
+
+show_config() {
+  local key value
+  load_config
+  for key in $CFG_KEYS; do
+    eval "value=\$CFG_$key"
+    echo "$key=$value"
+  done
+  [ -z "$CONFIG_NOTE_TEXT" ] || printf '%s' "$CONFIG_NOTE_TEXT" >&2
+}
+
+show_readings() {
+  load_config
+  take_readings
+  readings_line; echo
+  echo "laptop=$LAPTOP missing=${MISSING:-none}"
+}
+
+case "${1:-tick}" in
+  tick) tick ;;
+  arm) arm "${2:-}" ;;
+  disarm) disarm ;;
+  config) show_config ;;
+  readings) show_readings ;;
+  version | --version) echo "lidguard-guard $LIDGUARD_VERSION" ;;
+  *) echo "usage: lidguard-guard tick | arm SECONDS|indefinite | disarm | config | readings | version" >&2; exit 64 ;;
+esac
