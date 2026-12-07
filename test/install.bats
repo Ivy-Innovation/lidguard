@@ -159,3 +159,31 @@ run_job() {
   [ "$status" -eq 0 ]
   [ "$(grep -c 'launchctl bootout system/io.ivy.lidguard.guard' "$FAKE_DIR/actions")" -eq 2 ]
 }
+
+@test "install over a guard already in place (make install's layout) sets owner and mode instead of copying onto itself" {
+  export LIDGUARD_OWNER=root LIDGUARD_GROUP=wheel
+  export LIDGUARD_SUDO="$BATS_TEST_TMPDIR/recording-sudo"
+  printf '#!/bin/bash\necho "sudo $*" >>"$FAKE_DIR/sudo-calls"\nexit 0\n' >"$LIDGUARD_SUDO"
+  chmod +x "$LIDGUARD_SUDO"
+  mkdir -p "$(dirname "$LIDGUARD_GUARD")"
+  cp "$GUARD" "$LIDGUARD_GUARD"
+  export LIDGUARD_SOURCE_GUARD="$LIDGUARD_GUARD"
+  run "$CLI" install
+  [ "$status" -eq 0 ]
+  grep -q "^sudo chown root:wheel $LIDGUARD_GUARD$" "$FAKE_DIR/sudo-calls"
+  grep -q "^sudo chmod 755 $LIDGUARD_GUARD$" "$FAKE_DIR/sudo-calls"
+  run grep -q "^sudo install -m 755 .* $LIDGUARD_GUARD$" "$FAKE_DIR/sudo-calls"
+  [ "$status" -ne 0 ]
+}
+
+@test "with an askpass helper and no terminal, every sudo call uses it" {
+  export LIDGUARD_SUDO="$BATS_TEST_TMPDIR/recording-sudo"
+  printf '#!/bin/bash\necho "sudo $*" >>"$FAKE_DIR/sudo-calls"\nexit 0\n' >"$LIDGUARD_SUDO"
+  chmod +x "$LIDGUARD_SUDO"
+  export SUDO_ASKPASS=/usr/bin/true
+  run "$CLI" install </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(grep -c . "$FAKE_DIR/sudo-calls")" -gt 0 ]
+  run grep -v -q '^sudo -A ' "$FAKE_DIR/sudo-calls"
+  [ "$status" -ne 0 ]
+}

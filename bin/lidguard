@@ -24,6 +24,10 @@ PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
 LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
 SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSADMINCTL=${LIDGUARD_SYSADMINCTL:-/usr/sbin/sysadminctl}
+# sudo, through the askpass helper when one is set and there is no terminal to ask on (a script, a desktop app)
+as_root() {
+  if [ -n "${SUDO_ASKPASS:-}" ] && [ ! -t 0 ]; then "$SUDO" -A "$@"; else "$SUDO" "$@"; fi
+}
 GUARD=${LIDGUARD_GUARD:-/usr/local/libexec/lidguard-guard}
 PLIST=${LIDGUARD_PLIST:-/Library/LaunchDaemons/$LABEL.plist}
 RESET_PLIST=${LIDGUARD_RESET_PLIST:-$(dirname "$PLIST")/$RESET_LABEL.plist}
@@ -223,31 +227,37 @@ do_install() {
   render_plist "$template" "$tmp"
   render_plist "$reset_template" "$tmp_reset"
   echo "lidguard: installing the guard (your admin password is asked once)"
-  "$SUDO" install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$GUARD")"
+  as_root install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$GUARD")"
   check_root_path "$(dirname "$GUARD")"
-  "$SUDO" install -m 755 -o "$OWNER" -g "$GROUP" "$src" "$GUARD"
-  "$SUDO" install -d -m 755 -o "$OWNER" -g "$GROUP" "$STATE_DIR"
-  "$SUDO" install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$PLIST")"
-  "$SUDO" install -m 644 -o "$OWNER" -g "$GROUP" "$tmp" "$PLIST"
-  "$SUDO" install -m 644 -o "$OWNER" -g "$GROUP" "$tmp_reset" "$RESET_PLIST"
+  # `make install` puts the guard where this copy would go: then it only needs its owner and mode, not a copy onto itself
+  if [ "$src" -ef "$GUARD" ]; then
+    as_root chown "$OWNER:$GROUP" "$GUARD"
+    as_root chmod 755 "$GUARD"
+  else
+    as_root install -m 755 -o "$OWNER" -g "$GROUP" "$src" "$GUARD"
+  fi
+  as_root install -d -m 755 -o "$OWNER" -g "$GROUP" "$STATE_DIR"
+  as_root install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$PLIST")"
+  as_root install -m 644 -o "$OWNER" -g "$GROUP" "$tmp" "$PLIST"
+  as_root install -m 644 -o "$OWNER" -g "$GROUP" "$tmp_reset" "$RESET_PLIST"
   rm -f "$tmp" "$tmp_reset"
-  "$SUDO" "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
-  "$SUDO" "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
-  "$SUDO" "$LAUNCHCTL" bootstrap system "$PLIST" || die "launchctl could not load $PLIST"
-  "$SUDO" "$LAUNCHCTL" bootstrap system "$RESET_PLIST" || die "launchctl could not load $RESET_PLIST"
+  as_root "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
+  as_root "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
+  as_root "$LAUNCHCTL" bootstrap system "$PLIST" || die "launchctl could not load $PLIST"
+  as_root "$LAUNCHCTL" bootstrap system "$RESET_PLIST" || die "launchctl could not load $RESET_PLIST"
   echo "lidguard: guard installed at $GUARD, runs every 30 s and at boot; log $LOG"
 }
 
 do_uninstall() {
   if [ -x "$GUARD" ]; then
-    "$SUDO" "$GUARD" disarm || "$SUDO" "$PMSET" -a disablesleep 0
+    as_root "$GUARD" disarm || as_root "$PMSET" -a disablesleep 0
   else
-    "$SUDO" "$PMSET" -a disablesleep 0
+    as_root "$PMSET" -a disablesleep 0
   fi
-  "$SUDO" "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
-  "$SUDO" "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
-  "$SUDO" rm -f "$PLIST" "$RESET_PLIST" "$GUARD"
-  "$SUDO" rm -rf "$STATE_DIR"
+  as_root "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
+  as_root "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
+  as_root rm -f "$PLIST" "$RESET_PLIST" "$GUARD"
+  as_root rm -rf "$STATE_DIR"
   echo "lidguard: guard removed and lid-closed running off. Left in place: the log ($LOG*) and $CONF if you made one."
 }
 
@@ -264,14 +274,14 @@ do_on() {
     what=indefinite
   fi
   lock_check
-  "$SUDO" "$GUARD" arm "$what"
+  as_root "$GUARD" arm "$what"
 }
 
 do_off() {
   if [ -x "$GUARD" ]; then
-    "$SUDO" "$GUARD" disarm
+    as_root "$GUARD" disarm
   else
-    "$SUDO" "$PMSET" -a disablesleep 0
+    as_root "$PMSET" -a disablesleep 0
     echo "off: closing the lid sleeps the Mac"
   fi
 }
