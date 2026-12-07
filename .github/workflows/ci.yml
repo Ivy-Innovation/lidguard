@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck and bats
+        run: brew install shellcheck bats-core
+
+      - name: Syntax under the system bash (3.2)
+        run: |
+          /bin/bash --version | head -n 1
+          for f in bin/lidguard libexec/lidguard-guard scripts/smoke-local.sh test/fakes/*; do /bin/bash -n "$f"; done
+
+      - name: Lint
+        run: make lint
+
+      - name: Test
+        run: make test

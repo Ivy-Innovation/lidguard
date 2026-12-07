@@ -1,0 +1,51 @@
+# Homebrew formula template for lidguard.
+#
+# FILL ON RELEASE (both are placeholders today):
+#   1. ORG in homepage and url: the GitHub organisation that publishes lidguard.
+#   2. sha256: run `shasum -a 256` on the release tarball, e.g.
+#        curl -sL https://github.com/ORG/lidguard/archive/refs/tags/v0.1.0.tar.gz | shasum -a 256
+#
+# Users install with:
+#   brew tap ORG/lidguard https://github.com/ORG/lidguard
+#   brew install lidguard
+#   sudo lidguard install
+class Lidguard < Formula
+  desc "Keep a MacBook running with the lid closed, with a root guard that switches it off"
+  homepage "https://github.com/ORG/lidguard"
+  url "https://github.com/ORG/lidguard/archive/refs/tags/v0.1.0.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  license "MIT"
+
+  depends_on :macos
+
+  def install
+    bin.install "bin/lidguard"
+    libexec.install "libexec/lidguard-guard"
+    (share/"lidguard").install "launchd/io.ivy.lidguard.guard.plist",
+                               "launchd/io.ivy.lidguard.reset.plist",
+                               "etc/lidguard.conf.example"
+  end
+
+  def caveats
+    <<~EOS
+      lidguard needs its root guard before `lidguard on` works. Install it once:
+        sudo lidguard install
+      This copies the guard to /usr/local/libexec/lidguard-guard and loads two
+      LaunchDaemons from /Library/LaunchDaemons.
+
+      Homebrew cannot run anything when a formula is removed, so BEFORE
+      `brew uninstall lidguard` run:
+        lidguard uninstall
+      If you forget, the guard keeps running from its own copy and still
+      switches lid-closed running off, and if the guard is ever deleted, the
+      reset job enables sleep again at the next boot (and every 5 minutes).
+
+      Never put the Mac in a bag or a closed space while lidguard is on.
+    EOS
+  end
+
+  test do
+    assert_match "lidguard #{version}", shell_output("#{bin}/lidguard version")
+    assert_match "MAX_HOURS=", shell_output("#{libexec}/lidguard-guard config")
+  end
+end
