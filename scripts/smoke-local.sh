@@ -63,8 +63,16 @@ log_since() {
 }
 
 # log_has_since N PATTERN: a line after line N of the log holds PATTERN
+# The guard writes its line after it has acted (and after powermetrics has sampled), so a check right after an
+# action can look too early: wait up to 20 s for the line.
 log_has_since() {
-  log_since "$1" | grep -q -- "$2"
+  local tries=20
+  while [ "$tries" -gt 0 ]; do
+    log_since "$1" | grep -q -- "$2" && return 0
+    tries=$((tries - 1))
+    sleep 1
+  done
+  return 1
 }
 
 # no_unread_since N: the passes after line N read every value (no "=?")
