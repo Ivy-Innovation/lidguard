@@ -113,7 +113,7 @@ value_of() {
 }
 
 @test "a config writable by group or others is ignored whole" {
-  write_conf BATTERY_HOT_C=40
+  write_conf BATTERY_HOT_C=44
   chmod 664 "$LIDGUARD_CONF"
   config
   [ "$(value_of BATTERY_HOT_C)" = 45 ]
@@ -124,7 +124,7 @@ value_of() {
 }
 
 @test "a config not owned by the trusted uid (root) is ignored whole" {
-  write_conf BATTERY_HOT_C=40
+  write_conf BATTERY_HOT_C=44
   LIDGUARD_TRUST_UID=0 run "$GUARD" config
   [ "$(value_of BATTERY_HOT_C)" = 45 ]
   [[ "$output" == *"is not owned by uid 0"* ]]
@@ -132,7 +132,7 @@ value_of() {
 
 @test "a config that is a symlink is ignored" {
   local real="$BATS_TEST_TMPDIR/real.conf"
-  printf 'BATTERY_HOT_C=40\n' >"$real"
+  printf 'BATTERY_HOT_C=44\n' >"$real"
   ln -s "$real" "$LIDGUARD_CONF"
   config
   [ "$(value_of BATTERY_HOT_C)" = 45 ]
@@ -153,4 +153,20 @@ value_of() {
   write_conf BATTERY_HOT_C=44
   run "$GUARD" tick
   [ ! -f "$LIDGUARD_STATE_DIR/config-notes" ]
+}
+
+@test "tools earlier in PATH (a GNU stat, say) are not used" {
+  local bad="$BATS_TEST_TMPDIR/badbin"
+  mkdir -p "$bad"
+  for tool in stat sed awk date; do
+    printf '#!/bin/sh\necho "wrong %s" >&2\nexit 9\n' "$tool" >"$bad/$tool"
+    chmod +x "$bad/$tool"
+  done
+  write_conf BATTERY_HOT_C=44
+  PATH="$bad:$PATH" run "$GUARD" config
+  [ "$status" -eq 0 ]
+  [ "$(value_of BATTERY_HOT_C)" = 44 ]
+  PATH="$bad:$PATH" run "$CLI" status
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == "off: closing the lid sleeps the Mac" ]]
 }

@@ -13,6 +13,8 @@
 
 set -euo pipefail
 export LC_ALL=C
+# The system's own tools only (a GNU stat or sed earlier in PATH would read differently).
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 LIDGUARD_VERSION=0.1.0
 LABEL=io.ivy.lidguard.guard
@@ -105,7 +107,7 @@ guard_installed() {
 }
 
 sleep_disabled() {
-  "$PMSET" -g 2>/dev/null | awk '$1 == "SleepDisabled" { print $2; exit }' || true
+  "$PMSET" -g 2>/dev/null | awk '$1 == "SleepDisabled" && !seen { print $2; seen = 1 }' || true
 }
 
 config_value() {
@@ -278,14 +280,19 @@ do_status() {
   local sd mode="" deadline="" t
   sd=$(sleep_disabled)
   if [ -r "$STATE_DIR/state" ]; then
-    mode=$(sed -n 's/^mode=\([a-z]*\)$/\1/p' "$STATE_DIR/state" | head -n 1)
-    deadline=$(sed -n 's/^deadline=\([0-9]*\)$/\1/p' "$STATE_DIR/state" | head -n 1)
+    mode=$(sed -n 's/^mode=\([a-z]*\)$/\1/p' "$STATE_DIR/state" | awk 'NR == 1')
+    deadline=$(sed -n 's/^deadline=\([0-9]*\)$/\1/p' "$STATE_DIR/state" | awk 'NR == 1')
   fi
   if [ "$sd" = 1 ]; then
     case "$mode" in
       timed)
-        t=$(date -r "$deadline" '+%H:%M' 2>/dev/null || echo "?")
-        echo "ON: the Mac keeps running with the lid closed until $t ($(( (deadline - $(now) + 59) / 60 )) min left)"
+        case "$deadline" in
+          '' | *[!0-9]*) echo "ON: the Mac keeps running with the lid closed (the timer could not be read)" ;;
+          *)
+            t=$(date -r "$deadline" '+%H:%M' 2>/dev/null || echo "?")
+            echo "ON: the Mac keeps running with the lid closed until $t ($(((deadline - $(now) + 59) / 60)) min left)"
+            ;;
+        esac
         ;;
       indefinite) echo "ON: the Mac keeps running with the lid closed until 'lidguard off' or the next restart" ;;
       *) echo "ON without a lidguard state: sleep is disabled outside lidguard; the guard switches it off within 30 s" ;;
