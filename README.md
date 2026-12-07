@@ -8,7 +8,7 @@ lidguard off        # back to normal: closing the lid sleeps the Mac
 lidguard status     # what is on, and what the guard saw last
 ```
 
-While lid-closed running is on, a small guard runs as root every 30 seconds. It reads thermal pressure, the battery's temperature and charge, the power source and the lid, and switches lid-closed running off (with a notification) on heat, a low battery, a closed lid that keeps warming on battery (a bag), sensors it cannot read, or the end of the timer. It also resets the setting at every boot, so a crash or a restart never leaves the Mac unable to sleep.
+While lid-closed running is on, a small root guard makes a pass every 30 seconds. It reads thermal pressure, the battery's temperature and charge, the power source and the lid, and switches lid-closed running off (with a notification) on heat, a low battery, a closed lid that keeps warming on battery (a bag), sensors it cannot read, or the end of the timer. It also resets the setting at every boot, so a crash or a restart never leaves the Mac unable to sleep.
 
 ## Safety first
 
@@ -21,7 +21,7 @@ Read this before you use it.
 
 ## Install
 
-lidguard needs macOS and an account with admin rights. Installing the guard asks for your password once.
+lidguard needs macOS and an account with admin rights. Installing the guard asks for your password once. With `--passwordless` (see [Passwordless operation](#passwordless-operation)) that is the last time: `on`, `off`, `kick`, `uninstall` and the smoke test never ask again.
 
 ### Homebrew
 
@@ -31,7 +31,7 @@ brew install lidguard
 sudo lidguard install
 ```
 
-`sudo lidguard install` copies the guard to `/usr/local/libexec/lidguard-guard` (root-owned) and loads two LaunchDaemons. The guard runs from that copy, never from the Homebrew prefix, because a root job must not run a file your user account could change.
+`sudo lidguard install` (or `sudo lidguard install --passwordless`) copies the guard to `/usr/local/libexec/lidguard-guard` (root-owned) and loads two LaunchDaemons. The guard runs from that copy, never from the Homebrew prefix, because a root job must not run a file your user account could change.
 
 ### From a checkout
 
@@ -41,29 +41,55 @@ cd lidguard
 sudo make install            # PREFIX=/usr/local by default
 ```
 
-`make install` copies `lidguard` to `$PREFIX/bin`, the guard to `$PREFIX/libexec`, the plist templates and an example config to `$PREFIX/share/lidguard`, then runs `lidguard install`. It needs root because it writes to `/usr/local`, `/Library/LaunchDaemons` and `/var/db`.
+`make install` copies `lidguard` to `$PREFIX/bin`, the guard to `$PREFIX/libexec`, the plist templates and an example config to `$PREFIX/share/lidguard`, then runs `lidguard install`. It needs root because it writes to `/usr/local`, `/Library/LaunchDaemons` and `/var/db`. `sudo make install PASSWORDLESS=1` runs `lidguard install --passwordless` instead, so the one password for `sudo` is the last one.
 
-Check a fresh install end to end with `scripts/smoke-local.sh` (about two and a half minutes, lid open, on mains). It switches lid-closed running on and off a few times, waits for a timer to run out, and always leaves it off.
+Check a fresh install end to end with `scripts/smoke-local.sh` (about four and a half minutes, lid open, on mains). It checks the jobs and files, switches lid-closed running on, waits for the loop's next pass (at most the interval plus 20 s), checks the cadence (at least three passes in 120 s, no gap over the interval plus 15 s), switches off, waits for a timer to run out, checks that a stray `disablesleep 1` is reset by the loop, and always leaves it off. With passwordless on it acts as root only through `sudo -n` guard subcommands, so it never asks for a password; otherwise it asks once.
 
 ## Usage
 
 | Command | What it does |
 | --- | --- |
 | `lidguard install` | Installs the guard and the reset job (asks for your password). |
+| `lidguard install --passwordless` | The same, then `lidguard passwordless on`. |
 | `lidguard on 2h` | Keeps the Mac running with the lid closed for two hours, then back to normal by itself. Durations: `90m`, `2h`, `1h30m`, from 1 minute up to `MAX_HOURS` (12 by default). |
 | `lidguard on` | The same until `lidguard off` or the next restart. The guard still watches. |
 | `lidguard off` | Back to normal: closing the lid sleeps the Mac. |
-| `lidguard status` | The mode and end time, whether the guard is installed, and its last four log lines. This is the default with no command. |
+| `lidguard status` | The mode and end time, whether the guard is installed, the interval, passwordless, and its last four log lines. With passwordless on it also shows whether the loop is running and the readings right now. This is the default with no command. |
+| `lidguard kick` | Runs one guard pass now and prints what it logged. For checks: the loop keeps its own rhythm either way. |
+| `lidguard passwordless on` | Lets your account run the root guard through `sudo -n`, so no command above asks for a password again (asks for it this once). |
+| `lidguard passwordless off` | Removes that; a password is asked again. |
 | `lidguard uninstall` | Switches lid-closed running off and removes the guard and the reset job. |
 | `lidguard version` | Prints the version. |
 
-`on` and `off` ask for your admin password (they run the guard through `sudo`, since `pmset` needs root). `on` refuses, and changes nothing, when the guard is not installed, when a reading is missing, when a switch-off rule's condition already holds (thermal pressure Heavy or worse, a battery at or over the warm mark, a low charge on battery), or when the screen lock is not immediate.
+`on`, `off` and `kick` run the guard as root, since `pmset` needs root: through `sudo -n` with passwordless on, otherwise through `sudo`, which asks for your admin password. `on` refuses, and changes nothing, when the guard is not installed, when a reading is missing, when a switch-off rule's condition already holds (thermal pressure Heavy or worse, a battery at or over the warm mark, a low charge on battery), or when the screen lock is not immediate.
 
 When the screen lock is not immediate and you run `on` in a terminal, lidguard offers to set it to immediate for you (`sysadminctl -screenLock immediate`, which asks for your password). Set `REQUIRE_IMMEDIATE_LOCK=0` to be warned instead of refused.
 
+## Passwordless operation
+
+Without it, every `on`, `off` and `kick` asks for your admin password. `lidguard passwordless on` (or `lidguard install --passwordless`, or `sudo make install PASSWORDLESS=1`) asks for it one last time and writes `/etc/sudoers.d/lidguard`:
+
+```
+Defaults!/usr/local/libexec/lidguard-guard env_reset
+you ALL = (root) NOPASSWD: /usr/local/libexec/lidguard-guard
+```
+
+**This lets your account, and any program running as you, run the lidguard guard as root without a password.** Nothing else: not `pmset`, not a shell, not any other command. Every root action `lidguard` and the smoke test need is one of the guard's own subcommands (`arm`, `disarm`, `kick`, `status`, `check-reset`, `passwordless`, `uninstall`), and the CLI runs them as `sudo -n /usr/local/libexec/lidguard-guard SUBCOMMAND`. It falls back to a password prompt only when passwordless is off, or when `sudo -n` turns out to need a password after all.
+
+Why that grant is narrow:
+
+- **The guard is root-owned.** `passwordless on` refuses unless the guard file and every directory above it belong to root and are not writable by group or others, so no one without admin rights can change what the rule runs.
+- **It takes only its own subcommands.** Each subcommand takes exactly the arguments it lists (`arm` a whole number of seconds or `indefinite`, `passwordless` `on` or `off`, the others none) and anything else is refused with exit 64 before it acts.
+- **It ignores its test overrides as root.** The `LIDGUARD_*` variables that point the guard at fakes in the test suite are dropped whenever the guard runs as root, and the sudoers rule resets the environment besides, so a caller cannot point the root guard at another `pmset`, state directory or config.
+- **What it can do is what `lidguard` does.** At worst, a program running as you could switch lid-closed running on (the guard's rules and refusals still apply, and the timer is capped by `MAX_HOURS`), switch it off, set `disablesleep 1` for one pass with `check-reset` (the loop undoes it), or uninstall lidguard.
+
+The file is written next to its target under a name `sudo` never reads, given mode 0440 and owner root:wheel, checked with `visudo -cf`, and only then renamed into place; a file `visudo` rejects is deleted, so an invalid sudoers file is never left behind. The rule names the user who ran `sudo` (else the user logged in at the console), never root. `lidguard passwordless off` removes the file, and `lidguard uninstall` removes it with everything else.
+
 ## How the guard decides
 
-The guard (`lidguard-guard tick`) runs as root every 30 seconds and once when launchd loads it, which is at every boot.
+launchd starts the guard (`lidguard-guard loop`) as root when it loads the job, so at every boot, and keeps it alive. The loop makes a pass, sleeps `INTERVAL_SECONDS` (30 by default), and repeats. A pass that fails is logged and the loop carries on; the fail-safe rules below live in the pass itself. SIGTERM (an unload, a shutdown) ends the loop at once and cleanly. If the loop ever exits, launchd starts it again within 10 seconds (`ThrottleInterval`).
+
+The guard keeps its own time because launchd's `StartInterval` is not honoured to the second: macOS coalesces interval timers, and a live check of an earlier version, set to every 30 s, saw passes 42 s and then 151 s apart. A safety guard cannot be blind for minutes, and a timer must end on time. The guard runs as a Standard process, not a Background one, so its sleep does not get the timer slack macOS gives background work.
 
 ### When lid-closed running is off
 
@@ -111,10 +137,11 @@ The readings a Mac must give depend on the Mac: thermal pressure, the sleep sett
 
 ## Configuration
 
-The guard reads `/etc/lidguard.conf` on every pass, so a change applies within 30 seconds. The file must be a regular file owned by root and not writable by group or others; otherwise it is ignored whole and the defaults run. Each line is `KEY=whole number`; blank lines and `#` comments are fine. The file is parsed, never sourced: anything that is not a known key with a whole number inside its range is ignored, the default stands, and the guard logs one line naming it (once, not every pass). `etc/lidguard.conf.example` (installed to `share/lidguard`) lists every key.
+The guard reads `/etc/lidguard.conf` on every pass, so a change applies within one interval. The file must be a regular file owned by root and not writable by group or others; otherwise it is ignored whole and the defaults run. Each line is `KEY=whole number`; blank lines and `#` comments are fine. The file is parsed, never sourced: anything that is not a known key with a whole number inside its range is ignored, the default stands, and the guard logs one line naming it (once, not every pass). `etc/lidguard.conf.example` (installed to `share/lidguard`) lists every key.
 
 | Key | Default | Range | Meaning |
 | --- | --- | --- | --- |
+| `INTERVAL_SECONDS` | 30 | 10 to 60 | The time between the guard's passes. |
 | `MAX_HOURS` | 12 | 1 to 24 | The longest `lidguard on DURATION`. |
 | `THERMAL_HEAVY_SECONDS` | 60 | 0 to 300 | How long thermal pressure may stay Heavy. |
 | `BATTERY_HOT_C` | 45 | 35 to 50 | Switch off at once at or over this battery temperature. |
@@ -141,11 +168,12 @@ sudo chmod 644 /etc/lidguard.conf
 | Path | What |
 | --- | --- |
 | `/usr/local/libexec/lidguard-guard` | The guard, root-owned. |
-| `/Library/LaunchDaemons/io.ivy.lidguard.guard.plist` | Runs the guard every 30 s and at load. |
+| `/Library/LaunchDaemons/io.ivy.lidguard.guard.plist` | Runs the guard's loop from load, kept alive. |
 | `/Library/LaunchDaemons/io.ivy.lidguard.reset.plist` | The independent reset job (see Uninstall). |
 | `/var/db/lidguard/` | The state, the closed-lid temperature samples, a laptop marker, the lock. |
 | `/var/log/lidguard.log` | The log, rotated at 1 MB into `.1`, `.2` and `.3`. |
 | `/etc/lidguard.conf` | Optional configuration. |
+| `/etc/sudoers.d/lidguard` | Only with passwordless on: lets your account run the guard without a password. |
 
 ## Uninstall
 
@@ -153,12 +181,12 @@ sudo chmod 644 /etc/lidguard.conf
 lidguard uninstall
 ```
 
-This switches lid-closed running off, unloads both LaunchDaemons, and removes the guard, both plists and the state directory. It leaves the log and `/etc/lidguard.conf` (if you made one); delete them by hand if you like. With a checkout, `sudo make uninstall` does the same and removes the files `make install` put under `PREFIX`.
+This switches lid-closed running off, unloads both LaunchDaemons, and removes the guard, both plists, the state directory and the sudoers file. The guard does all of it (`lidguard-guard uninstall`), so with passwordless on it asks for no password; otherwise it asks once. It leaves the log and `/etc/lidguard.conf` (if you made one); delete them by hand if you like. With a checkout, `sudo make uninstall` does the same and removes the files `make install` put under `PREFIX`.
 
 **With Homebrew, run `lidguard uninstall` before `brew uninstall lidguard`.** A Homebrew formula has no uninstall hook, so `brew uninstall` cannot switch anything off or remove a LaunchDaemon. lidguard is built so that forgetting is still safe:
 
 - The guard runs from its own root-owned copy in `/usr/local/libexec`, not from the Homebrew prefix, so removing the formula leaves the guard working: it still switches lid-closed running off on every rule and at the timer.
-- `lidguard install` also loads a second, independent job, `io.ivy.lidguard.reset`. It uses only `/bin/sh` and `/usr/bin/pmset`, runs at every boot and every 5 minutes, and sets `pmset -a disablesleep 0` whenever the guard or its plist is gone. If the guard is deleted by hand, or a removal goes half way, the Mac can sleep again at the next boot at the latest. When the guard is in place the reset job does nothing.
+- `lidguard install` also loads a second, independent job, `io.ivy.lidguard.reset`. It uses only `/bin/sh` and `/usr/bin/pmset`, runs at every boot and every 5 minutes, and sets `pmset -a disablesleep 0` whenever the guard or its plist is gone. If the guard is deleted by hand, or a removal goes half way, the Mac can sleep again at the next boot at the latest. When the guard is in place the reset job does nothing. It keeps launchd's `StartInterval`: it is a backstop, so a run that comes a minute or two late (launchd coalesces interval timers) does no harm there, unlike in the guard.
 
 To remove a leftover reset job by hand:
 
@@ -172,7 +200,7 @@ sudo rm /Library/LaunchDaemons/io.ivy.lidguard.reset.plist
 - **Apple silicon and Intel read heat differently.** On Apple silicon, `powermetrics` reports Apple's thermal pressure level, the same scale macOS uses to throttle. `pmset -g therm` reports nothing useful there, so it is not used as a stand-in: if powermetrics fails, the reading is missing and the fail-safe applies. On Intel, recent macOS versions also report a pressure level through powermetrics; where they do not, the guard falls back to `pmset -g therm`: no recorded warning and a CPU speed limit of 100 is Nominal, a speed limit under 100 is Moderate, at or under `INTEL_SPEED_HEAVY_PCT` is Heavy, a thermal warning level of 1 to 4 is Heavy, and 5 or more is treated as Trapping. The Intel fallback was built from documented output formats and has not yet been checked on Intel hardware.
 - **The battery temperature is the battery's, not the CPU's.** It rises slower than the processor, which is why thermal pressure is watched too.
 - **Desktops** (Mac mini, iMac, Mac Studio, Mac Pro) have no battery or lid. The battery and lid rules are skipped and only the thermal rules, the fail-safe and the timer apply. `lidguard on` on a desktop simply keeps it from sleeping, which `caffeinate` may do more simply. A desktop on a UPS reads as on battery, but has no internal charge to watch.
-- **Readings every 30 seconds.** A fast change can run for up to one interval (plus any window) before the guard acts.
+- **Readings every 30 seconds** (`INTERVAL_SECONDS`). A fast change can run for up to one interval (plus any window) before the guard acts.
 - **Notifications** go to the user logged in at the console. At the login window, or with no one logged in, the guard logs only.
 - **The guard needs the system's tools**: `pmset`, `ioreg`, `powermetrics`, `sysctl`, `launchctl` and `osascript` at their usual paths.
 
@@ -192,11 +220,11 @@ make test     # the bats suite, against fakes; no root, nothing on the real Mac 
 make lint     # shellcheck every script and plutil the plist templates
 ```
 
-The scripts are plain bash 3.2, the version macOS ships at `/bin/bash`. Every system command and path is overridable through an environment variable, which is how the suite runs entirely inside a temporary directory: `LIDGUARD_PMSET`, `LIDGUARD_IOREG`, `LIDGUARD_POWERMETRICS`, `LIDGUARD_OSASCRIPT`, `LIDGUARD_LAUNCHCTL`, `LIDGUARD_SUDO`, `LIDGUARD_SYSCTL`, `LIDGUARD_SYSADMINCTL`, `LIDGUARD_CONSOLE`, `LIDGUARD_CONF`, `LIDGUARD_STATE_DIR`, `LIDGUARD_LOG`, `LIDGUARD_LOG_MAX_BYTES`, `LIDGUARD_GUARD`, `LIDGUARD_PLIST`, `LIDGUARD_RESET_PLIST`, `LIDGUARD_OWNER`, `LIDGUARD_GROUP`, `LIDGUARD_TRUST_UID` and `LIDGUARD_NOW`. `LIDGUARD_ALLOW_NONROOT` lets the guard run without root for tests. launchd starts the guard with a clean environment, so none of these reach a real install.
+The scripts are plain bash 3.2, the version macOS ships at `/bin/bash`. Every system command and path is overridable through an environment variable, which is how the suite runs entirely inside a temporary directory: `LIDGUARD_PMSET`, `LIDGUARD_IOREG`, `LIDGUARD_POWERMETRICS`, `LIDGUARD_OSASCRIPT`, `LIDGUARD_LAUNCHCTL`, `LIDGUARD_SUDO`, `LIDGUARD_SYSCTL`, `LIDGUARD_SYSADMINCTL`, `LIDGUARD_SLEEP`, `LIDGUARD_VISUDO`, `LIDGUARD_SUDOERS`, `LIDGUARD_CONSOLE`, `LIDGUARD_CONF`, `LIDGUARD_STATE_DIR`, `LIDGUARD_LOG`, `LIDGUARD_LOG_MAX_BYTES`, `LIDGUARD_GUARD`, `LIDGUARD_PLIST`, `LIDGUARD_RESET_PLIST`, `LIDGUARD_OWNER`, `LIDGUARD_GROUP`, `LIDGUARD_TRUST_UID` and `LIDGUARD_NOW`. `LIDGUARD_ALLOW_NONROOT` lets the guard run without root for tests, and `LIDGUARD_LOOP_MAX` ends the loop after that many passes. The guard drops every `LIDGUARD_*` variable when it runs as root, so none of these reach a real install, whoever starts it.
 
 The fakes live in `test/fakes`, the fixtures in `test/fixtures` (see its README for which were captured from a real Mac). CI runs lint and the suite on `macos-latest`.
 
-`guard_rules.bats` and `guard_safety.bats` hold the scenarios pass by pass, 30 seconds apart, the way launchd runs the guard.
+`guard_rules.bats` and `guard_safety.bats` hold the scenarios pass by pass, 30 seconds apart, the way the loop runs the guard. `guard_loop.bats` covers the loop itself (the interval, failed passes, SIGTERM), `kick`, `check-reset` and the argument checks; `passwordless.bats` the sudoers file and every CLI root action through `sudo -n`.
 
 ## Licence
 

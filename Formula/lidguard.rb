@@ -8,7 +8,7 @@
 # Users install with:
 #   brew tap ORG/lidguard https://github.com/ORG/lidguard
 #   brew install lidguard
-#   sudo lidguard install
+#   sudo lidguard install                  (or: sudo lidguard install --passwordless)
 class Lidguard < Formula
   desc "Keep a MacBook running with the lid closed, with a root guard that switches it off"
   homepage "https://github.com/ORG/lidguard"
@@ -31,11 +31,20 @@ class Lidguard < Formula
       lidguard needs its root guard before `lidguard on` works. Install it once:
         sudo lidguard install
       This copies the guard to /usr/local/libexec/lidguard-guard and loads two
-      LaunchDaemons from /Library/LaunchDaemons.
+      LaunchDaemons from /Library/LaunchDaemons. The guard runs as a loop from
+      boot and makes a pass every 30 seconds.
+
+      To never type your password for lidguard again, install with
+        sudo lidguard install --passwordless
+      (or run `lidguard passwordless on` later). This writes
+      /etc/sudoers.d/lidguard, which lets your account run the root-owned guard,
+      and nothing else, as root without a password. `lidguard passwordless off`
+      and `lidguard uninstall` remove it.
 
       Homebrew cannot run anything when a formula is removed, so BEFORE
       `brew uninstall lidguard` run:
         lidguard uninstall
+      (it also removes the sudoers file, if you turned passwordless on).
       If you forget, the guard keeps running from its own copy and still
       switches lid-closed running off, and if the guard is ever deleted, the
       reset job enables sleep again at the next boot (and every 5 minutes).

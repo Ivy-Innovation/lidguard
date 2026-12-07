@@ -17,6 +17,7 @@ Only the latest release receives security fixes.
 ## What is in scope
 
 - The root guard (`lidguard-guard`) and the LaunchDaemon plists it is installed with.
+- The optional sudoers rule (`/etc/sudoers.d/lidguard`): anything that lets its user do more as root than the guard's own subcommands, or makes the guard accept an argument or environment it should refuse.
 - Anything that lets a user without admin rights change what the root guard runs, reads or writes, or keep a Mac from sleeping when lidguard should have switched it off.
 - Parsing of `/etc/lidguard.conf`, the state directory and the output of system commands.
 
