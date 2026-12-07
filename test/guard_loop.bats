@@ -150,7 +150,7 @@ HOOK
 
 @test "every subcommand refuses arguments it does not take" {
   local v
-  for v in loop tick kick disarm config readings version; do
+  for v in loop tick kick disarm status check-reset uninstall config readings version; do
     run "$GUARD" "$v" extra
     [ "$status" -eq 64 ]
   done
@@ -160,10 +160,56 @@ HOOK
   [ "$status" -eq 64 ]
   run "$GUARD" arm "3600;id"
   [ "$status" -eq 64 ]
+  run "$GUARD" passwordless
+  [ "$status" -eq 64 ]
+  run "$GUARD" passwordless maybe
+  [ "$status" -eq 64 ]
+  run "$GUARD" passwordless on extra
+  [ "$status" -eq 64 ]
   run "$GUARD" --help
   [ "$status" -eq 64 ]
   run "$GUARD" ''
   [ "$status" -eq 64 ]
   [ "$(sleep_disabled)" = 0 ]
   [ -z "$(pm_actions)" ]
+}
+
+@test "the root status lists the job, the reset job, the interval, passwordless and the readings" {
+  run "$CLI" install
+  run "$GUARD" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"job=running"* ]]
+  [[ "$output" == *"pid=4242"* ]]
+  [[ "$output" == *"reset_job=loaded"* ]]
+  [[ "$output" == *"interval=30"* ]]
+  [[ "$output" == *"passwordless=off"* ]]
+  [[ "$output" == *"readings=thermal=Nominal"* ]]
+  [[ "$output" == *"missing=none"* ]]
+}
+
+@test "check-reset passes when a guard pass resets disablesleep during the wait" {
+  echo "LIDGUARD_NOW=$T0 \"$GUARD\" tick" >"$FAKE_DIR/sleep-hook"
+  run "$GUARD" check-reset
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"check-reset: passed"* ]]
+  [ "$(sleep_disabled)" = 0 ]
+  grep -q 'CHECK: disablesleep set to 1' "$LIDGUARD_LOG"
+  grep -q 'RESET: sleep was disabled' "$LIDGUARD_LOG"
+}
+
+@test "check-reset with no pass in the bound fails and enables sleep itself" {
+  run "$GUARD" check-reset
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAILED"* ]]
+  [ "$(sleep_disabled)" = 0 ]
+  # the bound is INTERVAL_SECONDS plus 20 s of one-second polls
+  [ "$(grep -c '^sleep 1$' "$FAKE_DIR/sleeps")" -eq 50 ]
+}
+
+@test "check-reset refuses while lid-closed running is on, and changes nothing" {
+  arm_now 3600
+  run "$GUARD" check-reset
+  [ "$status" -eq 2 ]
+  [ "$(sleep_disabled)" = 1 ]
+  [ -f "$LIDGUARD_STATE_DIR/state" ]
 }

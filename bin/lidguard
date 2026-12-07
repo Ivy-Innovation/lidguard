@@ -2,12 +2,18 @@
 # lidguard: keep a MacBook running with the lid closed, only when you ask, with a root guard that switches it back off
 # when it gets risky (heat, a low battery, a warming bag, unreadable sensors) or when its timer runs out.
 #
-#   lidguard install        once, with your admin password: puts the guard in place (a LaunchDaemon, every 30 s)
+#   lidguard install [--passwordless]   once, with your admin password: puts the guard in place (a LaunchDaemon
+#                                       that makes a pass every 30 s); --passwordless also runs `passwordless on`
 #   lidguard on 2h          keep running with the lid closed for 2 hours (90m, 2h, 1h30m; up to MAX_HOURS)
 #   lidguard on             the same until `lidguard off` or the next restart (the guard still watches)
 #   lidguard off            back to normal: closing the lid sleeps the Mac
 #   lidguard status         the mode, the guard and its latest log lines
+#   lidguard kick           one guard pass now, and what it logged
+#   lidguard passwordless on|off   let your account run the root guard through sudo without a password, or stop it
 #   lidguard uninstall      removes the guard and switches lid-closed running off
+#
+# Every root action goes through the guard's own subcommands. With passwordless on, they run as `sudo -n GUARD ...`
+# and never ask for a password; otherwise sudo asks as usual.
 #
 # Never put the Mac in a bag or a closed space while it is on. See README.md.
 
@@ -24,11 +30,45 @@ PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
 LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
 SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSADMINCTL=${LIDGUARD_SYSADMINCTL:-/usr/sbin/sysadminctl}
-# sudo, through the askpass helper when one is set and there is no terminal to ask on (a script, a desktop app)
-as_root() {
-  if [ -n "${SUDO_ASKPASS:-}" ] && [ ! -t 0 ]; then "$SUDO" -A "$@"; else "$SUDO" "$@"; fi
-}
 GUARD=${LIDGUARD_GUARD:-/usr/local/libexec/lidguard-guard}
+SUDOERS=${LIDGUARD_SUDOERS:-/etc/sudoers.d/lidguard}
+
+# Already root (sudo lidguard install, sudo make install): run it directly. Otherwise sudo, through the askpass helper
+# when one is set and there is no terminal to ask on (a script, a desktop app).
+as_root() {
+  if [ "$(id -u)" = 0 ]; then
+    "$@"
+  elif [ -n "${SUDO_ASKPASS:-}" ] && [ ! -t 0 ]; then
+    "$SUDO" -A "$@"
+  else
+    "$SUDO" "$@"
+  fi
+}
+
+# Passwordless is on when the sudoers file is there and `sudo -n` really runs the guard: the probe ignores sudo's
+# cached credentials (-k), so a password typed a minute ago cannot pass for it. Checked once per run.
+PASSWORDLESS=""
+passwordless_ready() {
+  if [ -z "$PASSWORDLESS" ]; then
+    PASSWORDLESS=no
+    if [ "$(id -u)" != 0 ] && [ -f "$SUDOERS" ] && [ -x "$GUARD" ] &&
+      "$SUDO" -n -k "$GUARD" version >/dev/null 2>&1; then
+      PASSWORDLESS=yes
+    fi
+  fi
+  [ "$PASSWORDLESS" = yes ]
+}
+
+# guard_root SUBCOMMAND [ARG]: run one of the guard's subcommands as root, with `sudo -n` when passwordless is on.
+guard_root() {
+  if [ "$(id -u)" = 0 ]; then
+    "$GUARD" "$@"
+  elif passwordless_ready; then
+    "$SUDO" -n "$GUARD" "$@"
+  else
+    as_root "$GUARD" "$@"
+  fi
+}
 PLIST=${LIDGUARD_PLIST:-/Library/LaunchDaemons/$LABEL.plist}
 RESET_PLIST=${LIDGUARD_RESET_PLIST:-$(dirname "$PLIST")/$RESET_LABEL.plist}
 STATE_DIR=${LIDGUARD_STATE_DIR:-/var/db/lidguard}
@@ -39,7 +79,8 @@ GROUP=${LIDGUARD_GROUP:-wheel}
 TRUST_UID=${LIDGUARD_TRUST_UID:-0}
 
 usage() {
-  echo "usage: lidguard install | on [DURATION] | off | status | uninstall | version" >&2
+  echo "usage: lidguard install [--passwordless] | on [DURATION] | off | status | kick | passwordless on|off" >&2
+  echo "       | uninstall | version" >&2
   echo "       DURATION: 90m, 2h or 1h30m (lid-closed running ends by itself after it)" >&2
   exit 64
 }
@@ -217,7 +258,7 @@ render_plist() {
 # independent job ($RESET_LABEL) uses only /bin/sh and pmset: at boot and every 5 minutes it enables sleep again
 # whenever the guard or its plist is gone, so a half-removed lidguard cannot leave the Mac unable to sleep.
 do_install() {
-  local src template reset_template tmp tmp_reset
+  local passwordless=${1:-} src template reset_template tmp tmp_reset
   src=$(source_guard) || die "cannot find lidguard-guard next to this script ($HERE/../libexec)"
   template=$(plist_template "$LABEL") || die "cannot find the LaunchDaemon template $LABEL.plist"
   reset_template=$(plist_template "$RESET_LABEL") || die "cannot find the LaunchDaemon template $RESET_LABEL.plist"
@@ -245,18 +286,49 @@ do_install() {
   as_root "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
   as_root "$LAUNCHCTL" bootstrap system "$PLIST" || die "launchctl could not load $PLIST"
   as_root "$LAUNCHCTL" bootstrap system "$RESET_PLIST" || die "launchctl could not load $RESET_PLIST"
-  echo "lidguard: guard installed at $GUARD, runs every 30 s and at boot; log $LOG"
+  echo "lidguard: guard installed at $GUARD, a pass every $(config_value INTERVAL_SECONDS 30) s from boot; log $LOG"
+  if [ "$passwordless" = 1 ]; then do_passwordless on; fi
 }
 
+# The sudoers file is written by the guard itself (as root), which refuses unless the guard and every directory above
+# it are root-owned and closed to group and other writes, and installs nothing that `visudo -cf` rejects.
+do_passwordless() {
+  case "${1:-}" in
+    on)
+      [ -x "$GUARD" ] || die "the guard is not installed; run: lidguard install --passwordless"
+      check_root_path "$(dirname "$GUARD")"
+      guard_root passwordless on
+      if [ "$(id -u)" != 0 ]; then
+        PASSWORDLESS=""
+        if passwordless_ready; then
+          echo "lidguard: checked: sudo -n runs the guard with no password"
+        else
+          die "the sudoers file is in place, but sudo -n still asks for a password (does /etc/sudoers include /etc/sudoers.d?)"
+        fi
+      fi
+      ;;
+    off)
+      if [ -x "$GUARD" ]; then
+        guard_root passwordless off
+      else
+        as_root rm -f "$SUDOERS"
+        echo "passwordless: off (a password is asked again)"
+      fi
+      ;;
+    *) usage ;;
+  esac
+}
+
+# The guard does every root step itself (so passwordless covers uninstall too). Without a guard, or if it fails, the
+# same steps run through sudo here, which asks for a password unless passwordless is on.
 do_uninstall() {
-  if [ -x "$GUARD" ]; then
-    as_root "$GUARD" disarm || as_root "$PMSET" -a disablesleep 0
-  else
-    as_root "$PMSET" -a disablesleep 0
+  if [ -x "$GUARD" ] && guard_root uninstall; then
+    return 0
   fi
+  as_root "$PMSET" -a disablesleep 0
   as_root "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
   as_root "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
-  as_root rm -f "$PLIST" "$RESET_PLIST" "$GUARD"
+  as_root rm -f "$PLIST" "$RESET_PLIST" "$SUDOERS" "$GUARD"
   as_root rm -rf "$STATE_DIR"
   echo "lidguard: guard removed and lid-closed running off. Left in place: the log ($LOG*) and $CONF if you made one."
 }
@@ -274,16 +346,36 @@ do_on() {
     what=indefinite
   fi
   lock_check
-  as_root "$GUARD" arm "$what"
+  guard_root arm "$what"
+}
+
+do_kick() {
+  guard_installed || die "the guard is not installed; run: lidguard install"
+  guard_root kick
 }
 
 do_off() {
   if [ -x "$GUARD" ]; then
-    as_root "$GUARD" disarm
+    guard_root disarm
   else
     as_root "$PMSET" -a disablesleep 0
     echo "off: closing the lid sleeps the Mac"
   fi
+}
+
+# The guard's root view, only when it costs no password: whether the loop runs, and the readings right now.
+root_status() {
+  local out job pid readings
+  out=$("$SUDO" -n "$GUARD" status 2>/dev/null) || return 0
+  job=$(printf '%s\n' "$out" | sed -n 's/^job=//p')
+  pid=$(printf '%s\n' "$out" | sed -n 's/^pid=//p')
+  readings=$(printf '%s\n' "$out" | sed -n 's/^readings=//p')
+  case "$job" in
+    running) echo "loop: running${pid:+ (pid $pid)}" ;;
+    not-loaded) echo "loop: not loaded in launchd" ;;
+    *) echo "loop: ${job:-unknown}" ;;
+  esac
+  [ -z "$readings" ] || echo "now: $readings"
 }
 
 do_status() {
@@ -305,7 +397,7 @@ do_status() {
         esac
         ;;
       indefinite) echo "ON: the Mac keeps running with the lid closed until 'lidguard off' or the next restart" ;;
-      *) echo "ON without a lidguard state: sleep is disabled outside lidguard; the guard switches it off within 30 s" ;;
+      *) echo "ON without a lidguard state: sleep is disabled outside lidguard; the guard switches it off at its next pass" ;;
     esac
   elif [ "$sd" = 0 ]; then
     echo "off: closing the lid sleeps the Mac"
@@ -313,7 +405,15 @@ do_status() {
     echo "unknown: could not read the sleep setting from pmset"
   fi
   if guard_installed; then
-    echo "guard: installed ($GUARD, every 30 s)"
+    echo "guard: installed ($GUARD, a pass every $(config_value INTERVAL_SECONDS 30) s)"
+    if passwordless_ready; then
+      echo "passwordless: on (sudo -n runs the guard)"
+      root_status
+    elif [ -f "$SUDOERS" ]; then
+      echo "passwordless: the sudoers file is there, but sudo -n still asks for a password"
+    else
+      echo "passwordless: off"
+    fi
   else
     echo "guard: not installed (run: lidguard install)"
   fi
@@ -324,11 +424,19 @@ do_status() {
 }
 
 case "${1:-status}" in
-  install) do_install ;;
+  install)
+    case "$#:${2:-}" in
+      1:) do_install ;;
+      2:--passwordless) do_install 1 ;;
+      *) usage ;;
+    esac
+    ;;
   uninstall) do_uninstall ;;
   on) [ $# -le 2 ] || usage; do_on "${2:-}" ;;
   off) do_off ;;
   status) do_status ;;
+  kick) [ $# -eq 1 ] || usage; do_kick ;;
+  passwordless) [ $# -eq 2 ] || usage; do_passwordless "$2" ;;
   version | --version) echo "lidguard $LIDGUARD_VERSION" ;;
   help | -h | --help) usage ;;
   *) usage ;;

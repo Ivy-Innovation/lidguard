@@ -3,7 +3,7 @@
 #
 # launchd runs `lidguard-guard loop` as root from boot onwards (KeepAlive): a pass, a sleep of INTERVAL_SECONDS (30 by
 # default), another pass, for as long as the Mac is up. The guard is the only part of lidguard that changes
-# `pmset disablesleep`:
+# `pmset disablesleep`, and every root action the `lidguard` command needs is one of its subcommands:
 #
 #   lidguard-guard loop              a pass every INTERVAL_SECONDS until SIGTERM (the LaunchDaemon's)
 #   lidguard-guard tick              one pass (also the default with no arguments)
@@ -11,9 +11,18 @@
 #   lidguard-guard arm SECONDS       switch lid-closed running on for SECONDS (60 to MAX_HOURS hours)
 #   lidguard-guard arm indefinite    switch it on until `disarm` or the next restart
 #   lidguard-guard disarm            switch it off (sleep works normally again)
+#   lidguard-guard status            the jobs, the interval, passwordless and the current readings (root details)
+#   lidguard-guard check-reset       set disablesleep 1 with nothing armed and wait for the loop to reset it
+#   lidguard-guard passwordless on   let the invoking user run this guard through sudo without a password
+#   lidguard-guard passwordless off  remove that again
+#   lidguard-guard uninstall         switch off, unload both jobs, remove the plists, the state, the sudoers file and
+#                                    the installed guard
 #   lidguard-guard config            print the configuration in force and any lines that were not read
 #   lidguard-guard readings          take and print every reading once, changing nothing
 #   lidguard-guard version
+#
+# Every subcommand takes exactly the arguments shown and refuses anything else, because with passwordless on the
+# user may run this file as root with arguments of their choosing.
 #
 # A pass resets `disablesleep 0` unless the state file says lid-closed running was switched on and that state is still
 # valid: a timed mode whose deadline has not passed, or an indefinite mode set in this boot session. A missing,
@@ -22,10 +31,10 @@
 # see README.md for the rules and their defaults.
 #
 # Every system command and path can be overridden through LIDGUARD_* environment variables so the test suite runs
-# against fakes in a temporary directory. launchd starts the guard with a clean environment, so in a real install the
-# defaults below are what run.
+# against fakes in a temporary directory. Running as root, the guard drops every LIDGUARD_* variable before it reads
+# any, so a real install always runs the defaults below, whoever started it and with whatever environment.
 #
-# Exit status: 0 done, 1 an action failed, 2 refused (arm only), 64 usage.
+# Exit status: 0 done, 1 an action failed, 2 refused, 64 usage.
 
 set -euo pipefail
 umask 022
@@ -33,7 +42,16 @@ export LC_ALL=C
 # The system's own tools only (a GNU stat or sed earlier in PATH would read differently).
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
+# As root, no override counts: sudo resets the environment already, and this makes sure of it.
+if [ "$(id -u)" = 0 ]; then
+  for _var in $(compgen -A variable LIDGUARD_); do unset "$_var"; done
+  unset _var
+fi
+
 LIDGUARD_VERSION=0.1.0
+LABEL=io.ivy.lidguard.guard
+RESET_LABEL=io.ivy.lidguard.reset
+DEFAULT_GUARD=/usr/local/libexec/lidguard-guard
 
 PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
 IOREG=${LIDGUARD_IOREG:-/usr/sbin/ioreg}
@@ -43,6 +61,7 @@ LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
 SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSCTL=${LIDGUARD_SYSCTL:-/usr/sbin/sysctl}
 SLEEP=${LIDGUARD_SLEEP:-/bin/sleep}
+VISUDO=${LIDGUARD_VISUDO:-/usr/sbin/visudo}
 CONSOLE=${LIDGUARD_CONSOLE:-/dev/console}
 CONF=${LIDGUARD_CONF:-/etc/lidguard.conf}
 STATE_DIR=${LIDGUARD_STATE_DIR:-/var/db/lidguard}
@@ -50,6 +69,14 @@ LOG=${LIDGUARD_LOG:-/var/log/lidguard.log}
 LOG_MAX_BYTES=${LIDGUARD_LOG_MAX_BYTES:-1048576}
 LOG_KEEP=3
 TRUST_UID=${LIDGUARD_TRUST_UID:-0}
+OWNER=${LIDGUARD_OWNER:-root}
+GROUP=${LIDGUARD_GROUP:-wheel}
+PLIST=${LIDGUARD_PLIST:-/Library/LaunchDaemons/$LABEL.plist}
+RESET_PLIST=${LIDGUARD_RESET_PLIST:-$(dirname "$PLIST")/$RESET_LABEL.plist}
+SUDOERS=${LIDGUARD_SUDOERS:-/etc/sudoers.d/lidguard}
+# This guard's own path: the one sudo matched or launchd ran (the tests name the sandbox copy).
+SELF=${LIDGUARD_GUARD:-$0}
+case "$SELF" in /*) ;; *) SELF="$(pwd)/$SELF" ;; esac
 # The pid that holds the lock: this process, or the subshell a loop or kick runs its pass in.
 MYPID=$$
 
@@ -795,7 +822,7 @@ loop_stop() {
 # honoured to the second (macOS coalesces interval timers, and passes were seen minutes apart), so the guard keeps its
 # own time. A pass that fails is logged and the loop carries on; the fail-safe rules live in the pass itself. The sleep
 # runs in the background and is waited for, so SIGTERM is handled at once, never after the sleep. LIDGUARD_LOOP_MAX
-# (tests only; launchd never sets it) ends the loop after that many passes.
+# (tests only; dropped as root) ends the loop after that many passes.
 loop() {
   local n=0 rc max=${LIDGUARD_LOOP_MAX:-}
   need_root loop
@@ -852,8 +879,207 @@ kick() {
   return "$rc"
 }
 
+# job_field LABEL FIELD: a top-level field of `launchctl print`, or nothing.
+job_field() {
+  "$LAUNCHCTL" print "system/$1" 2>/dev/null | awk -v f="$2" '$1 == f && $2 == "=" && !seen { print $3; seen = 1 }' || true
+}
+
+# What only root can see, as KEY=value lines for the `lidguard` command: whether the loop runs and its pid, the reset
+# job, the interval, passwordless, and a full set of readings (powermetrics needs root).
+status_root() {
+  local state pid
+  need_root status
+  load_config
+  if "$LAUNCHCTL" print "system/$LABEL" >/dev/null 2>&1; then
+    state=$(job_field "$LABEL" state)
+    pid=$(job_field "$LABEL" pid)
+    echo "job=${state:-loaded}"
+    is_uint "$pid" && echo "pid=$pid"
+  else
+    echo "job=not-loaded"
+  fi
+  if "$LAUNCHCTL" print "system/$RESET_LABEL" >/dev/null 2>&1; then echo "reset_job=loaded"; else echo "reset_job=not-loaded"; fi
+  echo "interval=$CFG_INTERVAL_SECONDS"
+  if [ -f "$SUDOERS" ]; then echo "passwordless=on"; else echo "passwordless=off"; fi
+  take_readings
+  echo "readings=$(readings_line)"
+  echo "missing=${MISSING:-none}"
+}
+
+# The stray-reset check, for the smoke test: with nothing armed, set disablesleep 1 the way a hand-typed pmset would,
+# then wait for the loop's next pass to set it back. The wait is bounded by INTERVAL_SECONDS plus 20 s; if no pass
+# comes, the check enables sleep itself and fails. It never runs while lid-closed running is on.
+CHECK_ARMED=0
+check_reset_abort() {
+  if [ "$CHECK_ARMED" = 1 ] && [ ! -e "$STATE" ]; then set_sleep_disabled 0 || true; fi
+  exit 1
+}
+
+check_reset() {
+  local bound waited=0
+  need_root check-reset
+  prepare
+  if ! take_lock 20; then
+    echo "lidguard-guard: another lidguard-guard is running; try again" >&2
+    exit 1
+  fi
+  if [ -e "$STATE" ]; then
+    echo "lidguard-guard: refused: lid-closed running is on; switch it off first" >&2
+    exit 2
+  fi
+  bound=$((CFG_INTERVAL_SECONDS + 20))
+  trap check_reset_abort INT TERM
+  CHECK_ARMED=1
+  "$PMSET" -a disablesleep 1 >/dev/null 2>&1 || true
+  if [ "$(read_sleep_disabled)" != 1 ]; then
+    set_sleep_disabled 0 || true
+    echo "lidguard-guard: check-reset: pmset did not take disablesleep 1; nothing to check" >&2
+    exit 1
+  fi
+  log "CHECK: disablesleep set to 1 with nothing armed; the next pass must reset it (within $bound s)"
+  release_lock
+  while [ "$waited" -lt "$bound" ]; do
+    "$SLEEP" 1
+    waited=$((waited + 1))
+    if [ "$(read_sleep_disabled)" = 0 ]; then
+      CHECK_ARMED=0
+      echo "check-reset: passed, a guard pass enabled sleep again within $waited s"
+      return 0
+    fi
+  done
+  CHECK_ARMED=0
+  NOW=$(now)
+  if [ ! -e "$STATE" ]; then set_sleep_disabled 0 || true; fi
+  log "ERROR: check-reset: no pass reset disablesleep within $bound s; the check enabled sleep itself"
+  echo "lidguard-guard: check-reset: FAILED, no guard pass reset disablesleep within $bound s (the check reset it)" >&2
+  exit 1
+}
+
+# Every directory from DIR up to / must belong to root and be closed to group and other writes (a sticky directory
+# such as /tmp aside). Prints the first one that is not, and returns 1.
+open_dir_above() {
+  local dir=$1 owner perm
+  while :; do
+    if [ -e "$dir" ]; then
+      owner=$(stat -f %u "$dir")
+      perm=$(stat -f %Lp "$dir")
+      if [ "$owner" != 0 ] && [ "$owner" != "$TRUST_UID" ]; then echo "$dir is not owned by root"; return 1; fi
+      case "$perm" in
+        1???) ;;
+        *[2367]? | *[2367]) echo "$dir is writable by group or others"; return 1 ;;
+      esac
+    fi
+    [ "$dir" = / ] && return 0
+    dir=$(dirname "$dir")
+  done
+}
+
+# The user passwordless is granted to: the one who ran sudo, else the console user. Never root, never a system account.
+grant_user() {
+  local user=${SUDO_USER:-} uid
+  if [ -z "$user" ] || [ "$user" = root ]; then user=$(stat -f %Su "$CONSOLE" 2>/dev/null || true); fi
+  case "$user" in '' | root | loginwindow | _* | *[!a-z0-9_.-]*) return 1 ;; esac
+  case "$user" in [a-z]*) ;; *) return 1 ;; esac
+  [ "${#user}" -le 32 ] || return 1
+  uid=$(id -u "$user" 2>/dev/null || true)
+  is_uint "$uid" && [ "$uid" -gt 0 ] || return 1
+  printf '%s\n' "$user"
+}
+
+# Write $SUDOERS: USER may run this guard (its exact root-owned path, any arguments) as root with no password, and
+# nothing else. It is written next to the target under a name with a dot (sudo never reads such a file), given
+# mode 0440 and root:wheel, checked with `visudo -cf`, and only then renamed into place. A file visudo rejects is
+# removed: an invalid sudoers file is never left behind.
+PW_TMP=""
+passwordless_on() {
+  local user why dir out
+  if ! user=$(grant_user); then
+    echo "lidguard-guard: refused: no user to grant (run it through sudo from your own account)" >&2
+    exit 2
+  fi
+  if [ ! -f "$SELF" ] || [ -L "$SELF" ]; then
+    echo "lidguard-guard: refused: $SELF is not a regular file" >&2
+    exit 2
+  fi
+  case "$SELF" in
+    *[!A-Za-z0-9/._-]*)
+      echo "lidguard-guard: refused: the guard path $SELF may hold only letters, digits and / . _ -" >&2
+      exit 2
+      ;;
+  esac
+  if [ "$(stat -f %u "$SELF")" != 0 ] && [ "$(stat -f %u "$SELF")" != "$TRUST_UID" ]; then
+    echo "lidguard-guard: refused: $SELF is not owned by root, so it cannot be run as root without a password" >&2
+    exit 2
+  fi
+  if ! why=$(open_dir_above "$SELF"); then
+    echo "lidguard-guard: refused: $why, so the guard cannot be run as root without a password" >&2
+    log "REFUSED passwordless: $why"
+    exit 2
+  fi
+  dir=$(dirname "$SUDOERS")
+  if [ ! -d "$dir" ]; then
+    echo "lidguard-guard: refused: $dir does not exist" >&2
+    exit 2
+  fi
+  PW_TMP="$dir/.lidguard.$$"
+  trap 'rm -f "$PW_TMP"' EXIT
+  rm -f "$PW_TMP"
+  {
+    echo "# lidguard: written by 'lidguard passwordless on'; remove it with 'lidguard passwordless off'."
+    echo "# $user may run the root-owned lidguard guard as root without a password, with any of its own subcommands,"
+    echo "# and nothing else. The guard drops LIDGUARD_* overrides as root and refuses arguments it does not expect."
+    echo "Defaults!$SELF env_reset"
+    echo "$user ALL = (root) NOPASSWD: $SELF"
+  } >"$PW_TMP"
+  chown "$OWNER:$GROUP" "$PW_TMP"
+  chmod 0440 "$PW_TMP"
+  if ! out=$("$VISUDO" -cf "$PW_TMP" 2>&1); then
+    rm -f "$PW_TMP"
+    echo "lidguard-guard: visudo rejected the sudoers file, so nothing was installed:" >&2
+    printf '%s\n' "$out" >&2
+    log "ERROR: passwordless: visudo rejected the sudoers file; nothing installed"
+    exit 1
+  fi
+  mv -f "$PW_TMP" "$SUDOERS"
+  trap - EXIT
+  log "PASSWORDLESS on: $user may run $SELF as root without a password ($SUDOERS)"
+  echo "passwordless: on for $user ($SUDOERS lets $user run $SELF as root without a password)"
+}
+
+passwordless_off() {
+  rm -f "$SUDOERS"
+  log "PASSWORDLESS off: $SUDOERS removed"
+  echo "passwordless: off (a password is asked again)"
+}
+
+# Switch off, unload both jobs, and remove the plists, the state, the sudoers file and the installed guard. The guard
+# file is removed only when it is the one the guard plist runs or the default path, never a copy run from elsewhere.
+uninstall() {
+  local installed="" rc=0
+  need_root uninstall
+  installed=$(/usr/bin/plutil -extract ProgramArguments.1 raw -o - "$PLIST" 2>/dev/null || true)
+  if [ -d "$STATE_DIR" ]; then take_lock 20 || true; fi
+  drop_state
+  if set_sleep_disabled 0; then
+    log "OFF (uninstall): lidguard is being removed"
+  else
+    log "ERROR: disablesleep did not read 0 during uninstall"
+    echo "lidguard-guard: pmset did not take disablesleep 0; run: sudo pmset -a disablesleep 0" >&2
+    rc=1
+  fi
+  "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
+  "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
+  rm -f "$PLIST" "$RESET_PLIST" "$SUDOERS"
+  release_lock
+  rm -rf "$STATE_DIR"
+  if [ "$SELF" = "$installed" ] || [ "$SELF" = "$DEFAULT_GUARD" ]; then rm -f "$SELF"; fi
+  echo "lidguard: guard removed and lid-closed running off. Left in place: the log ($LOG*) and $CONF if you made one."
+  return "$rc"
+}
+
 usage() {
-  echo "usage: lidguard-guard loop | tick | kick | arm SECONDS|indefinite | disarm | config | readings | version" >&2
+  echo "usage: lidguard-guard loop | tick | kick | arm SECONDS|indefinite | disarm | status | check-reset" >&2
+  echo "       | passwordless on|off | uninstall | config | readings | version" >&2
   exit 64
 }
 
@@ -861,7 +1087,11 @@ usage() {
 if [ $# -eq 0 ]; then verb=tick; else verb=$1; shift; fi
 case "$verb" in
   arm) [ $# -eq 1 ] || usage ;;
-  loop | tick | kick | disarm | config | readings | version | --version)
+  passwordless)
+    [ $# -eq 1 ] || usage
+    case "$1" in on | off) ;; *) usage ;; esac
+    ;;
+  loop | tick | kick | disarm | status | check-reset | uninstall | config | readings | version | --version)
     [ $# -eq 0 ] || usage
     ;;
   *) usage ;;
@@ -873,6 +1103,13 @@ case "$verb" in
   kick) kick ;;
   arm) arm "$1" ;;
   disarm) disarm ;;
+  status) status_root ;;
+  check-reset) check_reset ;;
+  passwordless)
+    need_root passwordless
+    if [ "$1" = on ]; then passwordless_on; else passwordless_off; fi
+    ;;
+  uninstall) uninstall ;;
   config) show_config ;;
   readings) show_readings ;;
   version | --version) echo "lidguard-guard $LIDGUARD_VERSION" ;;

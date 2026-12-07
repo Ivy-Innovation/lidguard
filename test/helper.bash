@@ -23,6 +23,9 @@ setup_sandbox() {
   export LIDGUARD_SYSCTL="$FAKES/sysctl"
   export LIDGUARD_SYSADMINCTL="$FAKES/sysadminctl"
   export LIDGUARD_SLEEP="$FAKES/sleep"
+  export LIDGUARD_VISUDO="$FAKES/visudo"
+  mkdir -p "$SB/sudoers.d"
+  export LIDGUARD_SUDOERS="$SB/sudoers.d/lidguard"
   export LIDGUARD_STATE_DIR="$SB/state"
   export LIDGUARD_LOG="$SB/lidguard.log"
   export LIDGUARD_CONF="$SB/lidguard.conf"
@@ -37,7 +40,7 @@ setup_sandbox() {
   LIDGUARD_OWNER="$(id -un)"
   export LIDGUARD_GROUP
   LIDGUARD_GROUP="$(id -gn)"
-  unset LIDGUARD_INTERACTIVE LIDGUARD_LOOP_MAX
+  unset LIDGUARD_INTERACTIVE LIDGUARD_LOOP_MAX SUDO_USER
   : >"$SB/console"
   echo "BOOT-A" >"$FAKE_DIR/boot-id"
   : >"$FAKE_DIR/arm64"

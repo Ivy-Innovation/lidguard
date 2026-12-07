@@ -1,0 +1,11 @@
+#!/bin/bash
+# Fake visudo: `-cf FILE` records the call and passes, or fails as a parse error with $FAKE_DIR/visudo-fail.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+[ "${1:-}" = -cf ] && [ $# -eq 2 ] || exit 64
+echo "visudo $*" >>"$d/actions"
+if [ -e "$d/visudo-fail" ]; then
+  echo "$2:1:1: syntax error" >&2
+  exit 1
+fi
+echo "$2: parsed OK"

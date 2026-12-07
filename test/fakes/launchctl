@@ -1,10 +1,11 @@
 #!/bin/bash
-# Fake launchctl: asuser runs the rest of the line; print, bootstrap and bootout keep a loaded flag in $FAKE_DIR.
+# Fake launchctl: asuser runs the rest of the line; print, bootstrap and bootout keep a loaded flag in $FAKE_DIR. A loaded
+# job prints as running with pid 4242.
 set -u
 d=${FAKE_DIR:?FAKE_DIR is not set}
 case "${1:-}" in
   asuser) echo "launchctl asuser $2" >>"$d/actions"; shift 2; exec "$@" ;;
-  print) [ -e "$d/launchctl-loaded" ] ;;
+  print) [ -e "$d/launchctl-loaded" ] || exit 113; printf '%s = {\n\tstate = running\n\tpid = 4242\n}\n' "$2" ;;
   bootstrap) echo "launchctl $*" >>"$d/actions"; [ -e "$d/fail-bootstrap" ] && exit 5; touch "$d/launchctl-loaded" ;;
   bootout) echo "launchctl $*" >>"$d/actions"; [ -e "$d/launchctl-loaded" ] || exit 3; rm -f "$d/launchctl-loaded" ;;
   *) exit 64 ;;

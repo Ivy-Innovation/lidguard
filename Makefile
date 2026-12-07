@@ -3,6 +3,7 @@
 #   make test        run the bats suite (no root, no real pmset: everything runs against fakes)
 #   make lint        shellcheck every shell file and lint the plist templates
 #   sudo make install     copy lidguard into PREFIX and install the guard (needs root; changes system settings)
+#   sudo make install PASSWORDLESS=1   the same, and let the installing user run the guard without a password
 #   sudo make uninstall   switch lid-closed running off, remove the guard and the files under PREFIX
 
 PREFIX ?= /usr/local
@@ -30,7 +31,7 @@ install:
 	install -m 755 bin/lidguard $(BINDIR)/lidguard
 	install -m 755 libexec/lidguard-guard $(LIBEXECDIR)/lidguard-guard
 	install -m 644 $(PLISTS) etc/lidguard.conf.example $(SHAREDIR)/
-	$(BINDIR)/lidguard install
+	$(BINDIR)/lidguard install $(if $(PASSWORDLESS),--passwordless)
 
 uninstall:
 	-$(BINDIR)/lidguard uninstall
