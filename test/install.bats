@@ -12,8 +12,9 @@ plist_json() {
   plutil -convert json -o - "$1"
 }
 
-# Run a rendered plist's ProgramArguments the way launchd would at load.
+# Run a rendered plist's ProgramArguments the way launchd would at load (the guard's loop stops after one pass).
 run_job() {
+  export LIDGUARD_LOOP_MAX=1
   local plist=$1 n i args=()
   n=$(plist_json "$plist" | /usr/bin/python3 -c 'import json,sys; print(len(json.load(sys.stdin)["ProgramArguments"]))')
   for ((i = 0; i < n; i++)); do
@@ -22,12 +23,24 @@ run_job() {
   run "${args[@]}"
 }
 
-@test "the templates are valid plists with the intervals and RunAtLoad" {
-  run plutil -lint "$REPO/launchd/io.ivy.lidguard.guard.plist" "$REPO/launchd/io.ivy.lidguard.reset.plist"
+@test "the guard template runs the loop, kept alive, with no StartInterval" {
+  local g="$REPO/launchd/io.ivy.lidguard.guard.plist"
+  run plutil -lint "$g" "$REPO/launchd/io.ivy.lidguard.reset.plist"
   [ "$status" -eq 0 ]
-  [ "$(plutil -extract StartInterval raw -o - "$REPO/launchd/io.ivy.lidguard.guard.plist")" = 30 ]
-  [ "$(plutil -extract RunAtLoad raw -o - "$REPO/launchd/io.ivy.lidguard.guard.plist")" = true ]
-  [ "$(plutil -extract Label raw -o - "$REPO/launchd/io.ivy.lidguard.guard.plist")" = io.ivy.lidguard.guard ]
+  [ "$(plutil -extract Label raw -o - "$g")" = io.ivy.lidguard.guard ]
+  [ "$(plutil -extract ProgramArguments.0 raw -o - "$g")" = /bin/bash ]
+  [ "$(plutil -extract ProgramArguments.2 raw -o - "$g")" = loop ]
+  run plutil -extract ProgramArguments.3 raw -o - "$g"
+  [ "$status" -ne 0 ]
+  [ "$(plutil -extract KeepAlive raw -o - "$g")" = true ]
+  [ "$(plutil -extract RunAtLoad raw -o - "$g")" = true ]
+  [ "$(plutil -extract ThrottleInterval raw -o - "$g")" = 10 ]
+  [ "$(plutil -extract ProcessType raw -o - "$g")" = Standard ]
+  run plutil -extract StartInterval raw -o - "$g"
+  [ "$status" -ne 0 ]
+}
+
+@test "the reset template keeps its 5-minute StartInterval and RunAtLoad" {
   [ "$(plutil -extract RunAtLoad raw -o - "$REPO/launchd/io.ivy.lidguard.reset.plist")" = true ]
   [ "$(plutil -extract StartInterval raw -o - "$REPO/launchd/io.ivy.lidguard.reset.plist")" = 300 ]
 }
@@ -44,7 +57,7 @@ run_job() {
   run plutil -lint "$LIDGUARD_PLIST" "$reset"
   [ "$status" -eq 0 ]
   [ "$(plutil -extract ProgramArguments.1 raw -o - "$LIDGUARD_PLIST")" = "$LIDGUARD_GUARD" ]
-  [ "$(plutil -extract ProgramArguments.2 raw -o - "$LIDGUARD_PLIST")" = tick ]
+  [ "$(plutil -extract ProgramArguments.2 raw -o - "$LIDGUARD_PLIST")" = loop ]
   [ "$(plutil -extract StandardErrorPath raw -o - "$LIDGUARD_PLIST")" = "$LIDGUARD_LOG" ]
   [ "$(plutil -extract ProgramArguments.3 raw -o - "$reset")" = "$LIDGUARD_GUARD" ]
   [ "$(plutil -extract ProgramArguments.4 raw -o - "$reset")" = "$LIDGUARD_PLIST" ]
@@ -127,6 +140,7 @@ run_job() {
   run_job "$LIDGUARD_PLIST"
   [ "$status" -eq 0 ]
   [ "$(sleep_disabled)" = 0 ]
+  grep -q 'loop: started, a pass every 30 s' "$LIDGUARD_LOG"
 }
 
 @test "uninstall switches off, unloads both jobs and removes the files" {

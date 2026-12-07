@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  lidguard's guard, run as root every 30 seconds and at load (so at every boot).
+  lidguard's guard, run as root from load (so from every boot) as one long-running loop: a pass, a sleep of
+  INTERVAL_SECONDS (30 by default), another pass. There is no StartInterval: launchd coalesces interval timers and
+  passes were seen minutes apart, so the guard keeps its own time. KeepAlive starts it again if it ever exits, no
+  sooner than ThrottleInterval seconds after its last start. ProcessType Standard keeps the background-tier timer
+  leeway off the guard's sleep.
   `lidguard install` fills in the guard and log paths and copies the result to /Library/LaunchDaemons.
 -->
 <plist version="1.0">
@@ -12,15 +16,19 @@
   <array>
     <string>/bin/bash</string>
     <string>__GUARD__</string>
-    <string>tick</string>
+    <string>loop</string>
   </array>
-  <key>StartInterval</key>
-  <integer>30</integer>
   <key>RunAtLoad</key>
   <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>ExitTimeOut</key>
+  <integer>10</integer>
   <key>StandardErrorPath</key>
   <string>__LOG__</string>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
 </dict>
 </plist>

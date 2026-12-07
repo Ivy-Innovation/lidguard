@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake sleep: records the seconds asked for and returns at once. With $FAKE_DIR/sleep-hook, runs that file first, the
+# way a pass of the guard's loop can land during a wait.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+echo "sleep $*" >>"$d/sleeps"
+if [ -f "$d/sleep-hook" ]; then /bin/bash "$d/sleep-hook"; fi
+exit 0

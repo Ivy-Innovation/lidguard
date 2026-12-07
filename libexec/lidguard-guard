@@ -1,10 +1,13 @@
 #!/bin/bash
 # lidguard-guard: the root guard behind `lidguard`.
 #
-# launchd runs `lidguard-guard tick` as root every 30 seconds and once at load (so at every boot). The guard is the
-# only part of lidguard that changes `pmset disablesleep`:
+# launchd runs `lidguard-guard loop` as root from boot onwards (KeepAlive): a pass, a sleep of INTERVAL_SECONDS (30 by
+# default), another pass, for as long as the Mac is up. The guard is the only part of lidguard that changes
+# `pmset disablesleep`:
 #
-#   lidguard-guard tick              one pass (the LaunchDaemon's; also the default with no arguments)
+#   lidguard-guard loop              a pass every INTERVAL_SECONDS until SIGTERM (the LaunchDaemon's)
+#   lidguard-guard tick              one pass (also the default with no arguments)
+#   lidguard-guard kick              one pass now, printing what it logged (for checks)
 #   lidguard-guard arm SECONDS       switch lid-closed running on for SECONDS (60 to MAX_HOURS hours)
 #   lidguard-guard arm indefinite    switch it on until `disarm` or the next restart
 #   lidguard-guard disarm            switch it off (sleep works normally again)
@@ -39,6 +42,7 @@ OSASCRIPT=${LIDGUARD_OSASCRIPT:-/usr/bin/osascript}
 LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
 SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSCTL=${LIDGUARD_SYSCTL:-/usr/sbin/sysctl}
+SLEEP=${LIDGUARD_SLEEP:-/bin/sleep}
 CONSOLE=${LIDGUARD_CONSOLE:-/dev/console}
 CONF=${LIDGUARD_CONF:-/etc/lidguard.conf}
 STATE_DIR=${LIDGUARD_STATE_DIR:-/var/db/lidguard}
@@ -46,6 +50,8 @@ LOG=${LIDGUARD_LOG:-/var/log/lidguard.log}
 LOG_MAX_BYTES=${LIDGUARD_LOG_MAX_BYTES:-1048576}
 LOG_KEEP=3
 TRUST_UID=${LIDGUARD_TRUST_UID:-0}
+# The pid that holds the lock: this process, or the subshell a loop or kick runs its pass in.
+MYPID=$$
 
 STATE="$STATE_DIR/state"
 LID_TEMPS="$STATE_DIR/lid-temps"
@@ -90,11 +96,12 @@ log() {
 
 # ---------------------------------------------------------------------------------------------------------- the config
 
-CFG_KEYS="MAX_HOURS THERMAL_HEAVY_SECONDS BATTERY_HOT_C BATTERY_WARM_C BATTERY_WARM_SECONDS BATTERY_LOW_PCT LID_RISE_C LID_RISE_SECONDS UNREAD_SECONDS INTEL_SPEED_HEAVY_PCT REQUIRE_IMMEDIATE_LOCK NOTIFY"
+CFG_KEYS="INTERVAL_SECONDS MAX_HOURS THERMAL_HEAVY_SECONDS BATTERY_HOT_C BATTERY_WARM_C BATTERY_WARM_SECONDS BATTERY_LOW_PCT LID_RISE_C LID_RISE_SECONDS UNREAD_SECONDS INTEL_SPEED_HEAVY_PCT REQUIRE_IMMEDIATE_LOCK NOTIFY"
 
 # key default low high
 cfg_spec() {
   case "$1" in
+    INTERVAL_SECONDS) echo "30 10 60" ;;
     MAX_HOURS) echo "12 1 24" ;;
     THERMAL_HEAVY_SECONDS) echo "60 0 300" ;;
     BATTERY_HOT_C) echo "45 35 50" ;;
@@ -215,7 +222,7 @@ take_lock() {
   local tries=$1 holder
   while :; do
     if mkdir "$LOCK_DIR" 2>/dev/null; then
-      echo "$$" >"$LOCK_DIR/pid"
+      echo "$MYPID" >"$LOCK_DIR/pid"
       LOCK_HELD=1
       trap release_lock EXIT
       return 0
@@ -765,12 +772,108 @@ show_readings() {
   echo "laptop=$LAPTOP missing=${MISSING:-none}"
 }
 
-case "${1:-tick}" in
+# One pass in a subshell with errexit on, so a pass that fails, whatever the cause, ends only itself. The subshell
+# takes the lock under its own pid, so a pass killed half way leaves a lock the next pass can take over.
+isolated_tick() {
+  (
+    set -e
+    # shellcheck disable=SC2016
+    MYPID=$(exec /bin/sh -c 'echo $PPID')
+    NOW=$(now)
+    tick
+  )
+}
+
+LOOP_STOP=0
+LOOP_SLEEP_PID=""
+loop_stop() {
+  LOOP_STOP=1
+  if [ -n "$LOOP_SLEEP_PID" ]; then kill "$LOOP_SLEEP_PID" 2>/dev/null || true; fi
+}
+
+# The LaunchDaemon's job: a pass, a sleep of INTERVAL_SECONDS, again, until SIGTERM. launchd's StartInterval is not
+# honoured to the second (macOS coalesces interval timers, and passes were seen minutes apart), so the guard keeps its
+# own time. A pass that fails is logged and the loop carries on; the fail-safe rules live in the pass itself. The sleep
+# runs in the background and is waited for, so SIGTERM is handled at once, never after the sleep. LIDGUARD_LOOP_MAX
+# (tests only; launchd never sets it) ends the loop after that many passes.
+loop() {
+  local n=0 rc max=${LIDGUARD_LOOP_MAX:-}
+  need_root loop
+  if [ -n "$max" ] && ! is_uint "$max"; then
+    echo "lidguard-guard: LIDGUARD_LOOP_MAX is not a number" >&2
+    exit 64
+  fi
+  trap loop_stop TERM INT
+  trap '' HUP
+  set +e
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  load_config
+  NOW=$(now)
+  log "loop: started, a pass every $CFG_INTERVAL_SECONDS s"
+  while [ "$LOOP_STOP" = 0 ]; do
+    isolated_tick
+    rc=$?
+    n=$((n + 1))
+    load_config
+    NOW=$(now)
+    if [ "$rc" != 0 ]; then
+      log "loop: the pass failed (status $rc); the next pass runs in $CFG_INTERVAL_SECONDS s"
+    fi
+    if [ -n "$max" ] && [ "$n" -ge "$max" ]; then break; fi
+    [ "$LOOP_STOP" = 0 ] || break
+    "$SLEEP" "$CFG_INTERVAL_SECONDS" &
+    LOOP_SLEEP_PID=$!
+    wait "$LOOP_SLEEP_PID"
+    LOOP_SLEEP_PID=""
+  done
+  if [ "$LOOP_STOP" = 1 ]; then
+    NOW=$(now)
+    log "loop: stopped by SIGTERM (the job was unloaded or the Mac is shutting down)"
+  fi
+  exit 0
+}
+
+# One pass now, and what it logged. For checks: the loop keeps its own rhythm either way.
+kick() {
+  local before=0 after rc
+  need_root kick
+  if [ -f "$LOG" ]; then before=$(wc -l <"$LOG" | tr -d ' '); fi
+  set +e
+  isolated_tick
+  rc=$?
+  set -e
+  after=0
+  if [ -f "$LOG" ]; then after=$(wc -l <"$LOG" | tr -d ' '); fi
+  if [ "$after" -gt "$before" ]; then
+    tail -n +"$((before + 1))" "$LOG"
+  elif [ "$rc" = 0 ]; then
+    echo "kick: the pass ran; nothing to log (lid-closed running is off and sleep is enabled)"
+  fi
+  return "$rc"
+}
+
+usage() {
+  echo "usage: lidguard-guard loop | tick | kick | arm SECONDS|indefinite | disarm | config | readings | version" >&2
+  exit 64
+}
+
+# Strict arguments: each subcommand takes exactly what it lists, nothing more.
+if [ $# -eq 0 ]; then verb=tick; else verb=$1; shift; fi
+case "$verb" in
+  arm) [ $# -eq 1 ] || usage ;;
+  loop | tick | kick | disarm | config | readings | version | --version)
+    [ $# -eq 0 ] || usage
+    ;;
+  *) usage ;;
+esac
+
+case "$verb" in
+  loop) loop ;;
   tick) tick ;;
-  arm) arm "${2:-}" ;;
+  kick) kick ;;
+  arm) arm "$1" ;;
   disarm) disarm ;;
   config) show_config ;;
   readings) show_readings ;;
   version | --version) echo "lidguard-guard $LIDGUARD_VERSION" ;;
-  *) echo "usage: lidguard-guard tick | arm SECONDS|indefinite | disarm | config | readings | version" >&2; exit 64 ;;
 esac

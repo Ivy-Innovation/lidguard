@@ -22,6 +22,7 @@ setup_sandbox() {
   export LIDGUARD_SUDO="$FAKES/sudo"
   export LIDGUARD_SYSCTL="$FAKES/sysctl"
   export LIDGUARD_SYSADMINCTL="$FAKES/sysadminctl"
+  export LIDGUARD_SLEEP="$FAKES/sleep"
   export LIDGUARD_STATE_DIR="$SB/state"
   export LIDGUARD_LOG="$SB/lidguard.log"
   export LIDGUARD_CONF="$SB/lidguard.conf"
@@ -36,7 +37,7 @@ setup_sandbox() {
   LIDGUARD_OWNER="$(id -un)"
   export LIDGUARD_GROUP
   LIDGUARD_GROUP="$(id -gn)"
-  unset LIDGUARD_INTERACTIVE
+  unset LIDGUARD_INTERACTIVE LIDGUARD_LOOP_MAX
   : >"$SB/console"
   echo "BOOT-A" >"$FAKE_DIR/boot-id"
   : >"$FAKE_DIR/arm64"
@@ -87,7 +88,7 @@ pm_actions() {
 }
 
 clear_actions() {
-  rm -f "$FAKE_DIR/actions" "$FAKE_DIR/notifications" "$FAKE_DIR/sudo-calls"
+  rm -f "$FAKE_DIR/actions" "$FAKE_DIR/notifications" "$FAKE_DIR/sudo-calls" "$FAKE_DIR/sleeps"
 }
 
 state_value() {

@@ -1,6 +1,9 @@
 # /etc/lidguard.conf: copy this file there (owned by root, mode 644) and change what you need.
 # Each line is KEY=whole number. Anything else, or a value outside its range, is logged and the default is used.
-# The guard reads the file on every pass, so a change applies within 30 seconds.
+# The guard reads the file on every pass, so a change applies within one interval.
+
+# Seconds between the guard's passes (10 to 60). The guard keeps this time itself, in a loop that launchd keeps alive.
+INTERVAL_SECONDS=30
 
 # The longest `lidguard on DURATION` allowed, in hours (1 to 24).
 MAX_HOURS=12
