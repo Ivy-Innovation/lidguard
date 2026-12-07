@@ -290,7 +290,7 @@ since=1800000000'; do
   arm_now 5400
   [ "$(state_value mode)" = timed ]
   [ "$(state_value deadline)" = $((T0 + 5400)) ]
-  [ "$(state_value since)" = $T0 ]
+  [ "$(state_value since)" = "$T0" ]
 }
 
 @test "arm leaves nothing on when pmset does not take disablesleep 1" {

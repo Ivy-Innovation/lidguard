@@ -48,8 +48,8 @@ run_job() {
   [ "$(plutil -extract StandardErrorPath raw -o - "$LIDGUARD_PLIST")" = "$LIDGUARD_LOG" ]
   [ "$(plutil -extract ProgramArguments.3 raw -o - "$reset")" = "$LIDGUARD_GUARD" ]
   [ "$(plutil -extract ProgramArguments.4 raw -o - "$reset")" = "$LIDGUARD_PLIST" ]
-  ! grep -q '__' "$LIDGUARD_PLIST"
-  ! grep -q '__[A-Z_]*__' "$reset"
+  lacks '__' "$LIDGUARD_PLIST"
+  lacks '__[A-Z_]*__' "$reset"
   grep -q "launchctl bootstrap system $LIDGUARD_PLIST" "$FAKE_DIR/actions"
   grep -q "launchctl bootstrap system $reset" "$FAKE_DIR/actions"
   [ "$(stat -f %Lp "$LIDGUARD_GUARD")" = 755 ]

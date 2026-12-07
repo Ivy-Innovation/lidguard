@@ -233,7 +233,7 @@ tick_at() {
   reads thermal=trapping battery=46c
   tick_at 30
   grep -q 'OFF (thermal-critical)' "$LIDGUARD_LOG"
-  ! grep -q 'battery-hot' "$LIDGUARD_LOG"
+  lacks 'battery-hot' "$LIDGUARD_LOG"
 }
 
 @test "a danger rule outranks the timer on the same pass" {

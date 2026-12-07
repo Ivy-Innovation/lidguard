@@ -1,0 +1,37 @@
+# /etc/lidguard.conf: copy this file there (owned by root, mode 644) and change what you need.
+# Each line is KEY=whole number. Anything else, or a value outside its range, is logged and the default is used.
+# The guard reads the file on every pass, so a change applies within 30 seconds.
+
+# The longest `lidguard on DURATION` allowed, in hours (1 to 24).
+MAX_HOURS=12
+
+# Switch off after thermal pressure stays Heavy this long, in seconds (0 to 300). Trapping or Sleeping switch off at once.
+THERMAL_HEAVY_SECONDS=60
+
+# Switch off at once when the battery reaches this temperature, in C (35 to 50).
+BATTERY_HOT_C=45
+
+# Switch off when the battery stays at or over this temperature (30 to 47, below BATTERY_HOT_C) ...
+BATTERY_WARM_C=42
+# ... for this long, in seconds (0 to 600).
+BATTERY_WARM_SECONDS=90
+
+# Switch off on battery power at or below this charge, in percent (5 to 50).
+BATTERY_LOW_PCT=15
+
+# Switch off when, with the lid closed on battery, the battery warms this much, in C (1 to 15) ...
+LID_RISE_C=5
+# ... within this window, in seconds (60 to 3600).
+LID_RISE_SECONDS=600
+
+# Switch off when a reading the rules need cannot be taken for this long, in seconds (30 to 300).
+UNREAD_SECONDS=60
+
+# Intel Macs without a powermetrics pressure level: a CPU speed limit at or below this percent counts as Heavy (10 to 99).
+INTEL_SPEED_HEAVY_PCT=50
+
+# 1: `lidguard on` refuses unless the screen locks immediately when the display turns off. 0: warn only.
+REQUIRE_IMMEDIATE_LOCK=1
+
+# 1: notify the logged-in user when the guard switches off. 0: log only.
+NOTIFY=1

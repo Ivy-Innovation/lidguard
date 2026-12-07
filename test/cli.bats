@@ -45,7 +45,7 @@ install_it() {
 @test "bad durations are refused before anything runs" {
   install_it
   local d
-  for d in abc 90 0m 0h 0h0m -5m 5s m h 1m30h 2hh 1.5h '2 h' '$(id)'; do
+  for d in abc 90 0m 0h 0h0m -5m 5s m h 1m30h 2hh 1.5h '2 h' "\$(id)"; do
     run "$CLI" on "$d"
     [ "$status" -eq 64 ]
     [ ! -f "$FAKE_DIR/sudo-calls" ]

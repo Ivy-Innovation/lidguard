@@ -1,3 +1,5 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# (SC2034: the variables are read by the .bats files; SC2154: bats sets status and output.)
 # Shared set-up for the bats suite: a sandbox in the test's temporary directory, every system command a fake from
 # test/fakes, every path inside the sandbox. Nothing here touches the real Mac.
 
@@ -107,4 +109,12 @@ notification_text() {
 write_conf() {
   printf '%s\n' "$@" >"$LIDGUARD_CONF"
   chmod 644 "$LIDGUARD_CONF"
+}
+
+# lacks PATTERN FILE: fails when FILE holds PATTERN (a bare `! grep` never fails a bats test).
+lacks() {
+  if grep -q -- "$1" "$2"; then
+    echo "found '$1' in $2" >&2
+    return 1
+  fi
 }
