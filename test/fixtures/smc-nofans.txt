@@ -1,0 +1,1 @@
+{"schema":"lidguard-smc/1","arch":"arm64","count":0,"control":"unsupported","fans":[]}

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fake sw_vers: the product version of the Mac the fixtures came from.
+set -u
+[ "$*" = "-productVersion" ] || exit 64
+echo 26.5.2

@@ -24,6 +24,8 @@ setup_sandbox() {
   export LIDGUARD_SYSADMINCTL="$FAKES/sysadminctl"
   export LIDGUARD_SLEEP="$FAKES/sleep"
   export LIDGUARD_VISUDO="$FAKES/visudo"
+  export LIDGUARD_NOTIFYUTIL="$FAKES/notifyutil"
+  export LIDGUARD_SW_VERS="$FAKES/sw_vers"
   mkdir -p "$SB/sudoers.d"
   export LIDGUARD_SUDOERS="$SB/sudoers.d/lidguard"
   export LIDGUARD_STATE_DIR="$SB/state"
@@ -40,11 +42,16 @@ setup_sandbox() {
   LIDGUARD_OWNER="$(id -un)"
   export LIDGUARD_GROUP
   LIDGUARD_GROUP="$(id -gn)"
-  unset LIDGUARD_INTERACTIVE LIDGUARD_LOOP_MAX SUDO_USER
+  # the fan helper beside the guard, as an install puts it (a fake: nothing here reaches a real SMC)
+  mkdir -p "$SB/install/libexec"
+  cp "$FAKES/lidguard-smc" "$SB/install/libexec/lidguard-smc"
+  export LIDGUARD_SMC="$SB/install/libexec/lidguard-smc"
+  export LIDGUARD_SOURCE_SMC="$FAKES/lidguard-smc"
+  unset LIDGUARD_INTERACTIVE LIDGUARD_LOOP_MAX SUDO_USER LIDGUARD_HISTORY_SEGMENT_BYTES
   : >"$SB/console"
   echo "BOOT-A" >"$FAKE_DIR/boot-id"
   : >"$FAKE_DIR/arm64"
-  reads thermal=nominal therm=real batt=mains battery=30c lid=open pm=sleep-enabled lock=immediate
+  reads thermal=nominal therm=real batt=mains battery=30c lid=open pm=sleep-enabled lock=immediate notify=0 smc=none
 }
 
 # reads KEY=VARIANT ...: point a fake at a fixture; VARIANT "none" makes that command fail.
@@ -61,6 +68,12 @@ reads() {
       lid) prefix=ioreg-lid; target=ioreg-lid.txt ;;
       pm) prefix=pmset-g; target=pmset-g.txt ;;
       lock) prefix=sysadminctl-lock; target=sysadminctl.txt ;;
+      smc) prefix=smc; target=smc.json ;;
+      notify)
+        # the system's thermal pressure notification: a level number, or none
+        if [ "$variant" = none ]; then rm -f "$FAKE_DIR/notify-level"; else echo "$variant" >"$FAKE_DIR/notify-level"; fi
+        continue
+        ;;
       *) echo "reads: unknown key $key" >&2; return 1 ;;
     esac
     if [ "$variant" = none ]; then
@@ -91,7 +104,8 @@ pm_actions() {
 }
 
 clear_actions() {
-  rm -f "$FAKE_DIR/actions" "$FAKE_DIR/notifications" "$FAKE_DIR/sudo-calls" "$FAKE_DIR/sleeps"
+  rm -f "$FAKE_DIR/actions" "$FAKE_DIR/notifications" "$FAKE_DIR/sudo-calls" "$FAKE_DIR/sleeps" "$FAKE_DIR/smc-calls" \
+    "$FAKE_DIR/powermetrics-calls"
 }
 
 state_value() {
@@ -113,6 +127,32 @@ notification_text() {
 write_conf() {
   printf '%s\n' "$@" >"$LIDGUARD_CONF"
   chmod 644 "$LIDGUARD_CONF"
+}
+
+# the fan writes alone, in order
+smc_sets() {
+  grep '^smc set' "$FAKE_DIR/actions" 2>/dev/null || true
+}
+
+# history_lines: the guard's history, every line (current file only).
+history_lines() {
+  cat "$LIDGUARD_STATE_DIR/history.jsonl" 2>/dev/null || true
+}
+
+# validate SCHEMA FILE: FILE is valid against docs/schema/SCHEMA.schema.json. Uses check-jsonschema, or the jsonschema
+# command, whichever is installed (CI installs check-jsonschema); skips the test when neither is.
+validate() {
+  local schema="$REPO/docs/schema/$1.schema.json"
+  if command -v check-jsonschema >/dev/null 2>&1; then
+    check-jsonschema --schemafile "$schema" "$2"
+  elif command -v jsonschema >/dev/null 2>&1; then
+    local out rc=0
+    out=$(jsonschema -i "$2" "$schema" 2>&1) || rc=$?
+    if [ "$rc" != 0 ]; then printf '%s\n' "$out" | grep -v -e DeprecationWarning -e 'from jsonschema' >&2 || true; fi
+    return "$rc"
+  else
+    skip "no JSON Schema validator (brew install check-jsonschema)"
+  fi
 }
 
 # lacks PATTERN FILE: fails when FILE holds PATTERN (a bare `! grep` never fails a bats test).

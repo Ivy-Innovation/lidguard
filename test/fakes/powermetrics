@@ -1,6 +1,8 @@
 #!/bin/bash
-# Fake powermetrics: answers from $FAKE_DIR/powermetrics.txt (absent file: the command fails).
+# Fake powermetrics: answers from $FAKE_DIR/powermetrics.txt (absent file: the command fails). Each call is counted in
+# $FAKE_DIR/powermetrics-calls, so a test can tell a cheap pass from a powermetrics one.
 set -u
 d=${FAKE_DIR:?FAKE_DIR is not set}
+echo powermetrics >>"$d/powermetrics-calls"
 [ -f "$d/powermetrics.txt" ] || exit 1
 cat "$d/powermetrics.txt"

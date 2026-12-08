@@ -1,0 +1,4 @@
+{"schema":"lidguard-smc/1","arch":"arm64","count":2,"control":"unsupported","fans":[
+{"index":0,"actual_rpm":1503,"min_rpm":1499,"max_rpm":5348,"target_rpm":1500,"mode":"unknown","mode_raw":null},
+{"index":1,"actual_rpm":1498,"min_rpm":1499,"max_rpm":5776,"target_rpm":1500,"mode":"unknown","mode_raw":null}
+]}

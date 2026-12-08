@@ -1,0 +1,31 @@
+#!/bin/bash
+# Fake lidguard-smc: `read` answers from $FAKE_DIR/smc.json (absent: the helper's "unsupported" answer and exit 3).
+# `set FAN auto|RPM` records the call in $FAKE_DIR/actions and updates that fan's mode and target in smc.json, the way
+# the SMC would; with $FAKE_DIR/smc-fail-set it fails instead. Every call is recorded in $FAKE_DIR/smc-calls.
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+echo "smc $*" >>"$d/smc-calls"
+case "${1:-}" in
+  read)
+    [ $# -eq 1 ] || exit 64
+    if [ ! -f "$d/smc.json" ]; then
+      echo '{"schema":"lidguard-smc/1","arch":"arm64","count":null,"control":"unsupported","fans":[]}'
+      exit 3
+    fi
+    cat "$d/smc.json"
+    ;;
+  set)
+    [ $# -eq 3 ] || exit 64
+    echo "smc set $2 $3" >>"$d/actions"
+    [ -e "$d/smc-fail-set" ] && exit 1
+    [ -f "$d/smc.json" ] || exit 3
+    if [ "$3" = auto ]; then
+      sed -E "/^\{\"index\":$2,/ s/\"mode\":\"[a-z]+\",\"mode_raw\":[0-9]+/\"mode\":\"auto\",\"mode_raw\":0/" "$d/smc.json" >"$d/smc.json.new"
+    else
+      sed -E "/^\{\"index\":$2,/ { s/\"target_rpm\":[0-9]+/\"target_rpm\":$3/; s/\"mode\":\"[a-z]+\",\"mode_raw\":[0-9]+/\"mode\":\"manual\",\"mode_raw\":1/; }" "$d/smc.json" >"$d/smc.json.new"
+    fi
+    mv -f "$d/smc.json.new" "$d/smc.json"
+    ;;
+  version) echo "lidguard-smc 0.2.0" ;;
+  *) exit 64 ;;
+esac

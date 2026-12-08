@@ -17,7 +17,11 @@
 #   lidguard-guard passwordless off  remove that again
 #   lidguard-guard uninstall         switch off, unload both jobs, remove the plists, the state, the sudoers file and
 #                                    the installed guard
+#   lidguard-guard fan RPM           hold every fan at RPM (clamped to each fan's own range) for FAN_HOLD_MINUTES;
+#                                    refused unless FAN_CONTROL=1
+#   lidguard-guard fan auto          give every fan back to the Mac's own control
 #   lidguard-guard config            print the configuration in force and any lines that were not read
+#   lidguard-guard config-spec       each key with its value, default and range, and the notes (for `status --json`)
 #   lidguard-guard readings          take and print every reading once, changing nothing
 #   lidguard-guard version
 #
@@ -29,6 +33,16 @@
 # unreadable or corrupt state counts as off. While it is on, the guard reads thermal pressure, the battery's
 # temperature and charge, the power source and the lid, and switches it off with a notification when a rule trips;
 # see README.md for the rules and their defaults.
+#
+# Every pass, on or off, also appends one JSON line of readings to the history (HISTORY=1, the default), and writes
+# the same line to last-pass.json for `lidguard status --json`. While off, thermal pressure comes from the system's
+# pressure notification rather than powermetrics, so a pass off costs a few short processes. Events (on, off, a
+# refusal, a reset, a fan change) are history lines too.
+#
+# Fans: lidguard-smc (beside this file) reads them as any user; the guard alone writes them, as root, and only when
+# FAN_CONTROL=1. A manual speed lasts FAN_HOLD_MINUTES unless asked again, and the guard gives every fan back to the
+# Mac when the hold ends, at any switch-off, on heat, when the fans or the thermal pressure cannot be read, when its
+# loop starts (at boot), and on uninstall.
 #
 # Every system command and path can be overridden through LIDGUARD_* environment variables so the test suite runs
 # against fakes in a temporary directory. Running as root, the guard drops every LIDGUARD_* variable before it reads
@@ -48,10 +62,11 @@ if [ "$(id -u)" = 0 ]; then
   unset _var
 fi
 
-LIDGUARD_VERSION=0.1.0
+LIDGUARD_VERSION=0.2.0
 LABEL=io.ivy.lidguard.guard
 RESET_LABEL=io.ivy.lidguard.reset
 DEFAULT_GUARD=/usr/local/libexec/lidguard-guard
+DEFAULT_SMC=/usr/local/libexec/lidguard-smc
 
 PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
 IOREG=${LIDGUARD_IOREG:-/usr/sbin/ioreg}
@@ -62,6 +77,10 @@ SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSCTL=${LIDGUARD_SYSCTL:-/usr/sbin/sysctl}
 SLEEP=${LIDGUARD_SLEEP:-/bin/sleep}
 VISUDO=${LIDGUARD_VISUDO:-/usr/sbin/visudo}
+NOTIFYUTIL=${LIDGUARD_NOTIFYUTIL:-/usr/bin/notifyutil}
+SMC=${LIDGUARD_SMC:-$DEFAULT_SMC}
+# Tests only (dropped as root): rotate the history at this many bytes instead of HISTORY_MAX_MB's share.
+HISTORY_SEGMENT_BYTES=${LIDGUARD_HISTORY_SEGMENT_BYTES:-}
 CONSOLE=${LIDGUARD_CONSOLE:-/dev/console}
 CONF=${LIDGUARD_CONF:-/etc/lidguard.conf}
 STATE_DIR=${LIDGUARD_STATE_DIR:-/var/db/lidguard}
@@ -86,6 +105,12 @@ LAPTOP_MARK="$STATE_DIR/laptop"
 CONFIG_NOTES="$STATE_DIR/config-notes"
 LOCK_DIR="$STATE_DIR/lock"
 LID_SAMPLES_MAX=240
+HISTORY_FILE="$STATE_DIR/history.jsonl"
+HISTORY_SEGMENTS_MAX=64
+LAST_PASS="$STATE_DIR/last-pass.json"
+LAST_OFF="$STATE_DIR/last-off"
+LAST_REFUSED="$STATE_DIR/last-refused"
+FAN_STATE="$STATE_DIR/fan"
 
 now() {
   if [ -n "${LIDGUARD_NOW:-}" ]; then printf '%s\n' "$LIDGUARD_NOW"; else date +%s; fi
@@ -123,7 +148,7 @@ log() {
 
 # ---------------------------------------------------------------------------------------------------------- the config
 
-CFG_KEYS="INTERVAL_SECONDS MAX_HOURS THERMAL_HEAVY_SECONDS BATTERY_HOT_C BATTERY_WARM_C BATTERY_WARM_SECONDS BATTERY_LOW_PCT LID_RISE_C LID_RISE_SECONDS UNREAD_SECONDS INTEL_SPEED_HEAVY_PCT REQUIRE_IMMEDIATE_LOCK NOTIFY"
+CFG_KEYS="INTERVAL_SECONDS MAX_HOURS THERMAL_HEAVY_SECONDS BATTERY_HOT_C BATTERY_WARM_C BATTERY_WARM_SECONDS BATTERY_LOW_PCT LID_RISE_C LID_RISE_SECONDS UNREAD_SECONDS INTEL_SPEED_HEAVY_PCT REQUIRE_IMMEDIATE_LOCK NOTIFY HISTORY HISTORY_DAYS HISTORY_MAX_MB HISTORY_POWERMETRICS_OFF FAN_CONTROL FAN_HOLD_MINUTES"
 
 # key default low high
 cfg_spec() {
@@ -141,6 +166,12 @@ cfg_spec() {
     INTEL_SPEED_HEAVY_PCT) echo "50 10 99" ;;
     REQUIRE_IMMEDIATE_LOCK) echo "1 0 1" ;;
     NOTIFY) echo "1 0 1" ;;
+    HISTORY) echo "1 0 1" ;;
+    HISTORY_DAYS) echo "7 1 30" ;;
+    HISTORY_MAX_MB) echo "8 1 64" ;;
+    HISTORY_POWERMETRICS_OFF) echo "0 0 1" ;;
+    FAN_CONTROL) echo "0 0 1" ;;
+    FAN_HOLD_MINUTES) echo "30 1 240" ;;
     *) return 1 ;;
   esac
 }
@@ -360,15 +391,102 @@ read_lid() {
   case "$state" in Yes) LID=closed ;; No) LID=open ;; esac
 }
 
-# Every reading, plus MISSING: the readings the rules need that this pass could not take. A Mac counts as a laptop when
+# Thermal pressure from the system's own notification (libkern/OSThermalNotification.h: 0 Nominal, 1 Moderate,
+# 2 Heavy, 3 Trapping, 4 Sleeping on macOS), which any process may read for the cost of one short process, against
+# powermetrics' one-second sample as root. The switch-off rules keep powermetrics; this source serves the history
+# while lid-closed running is off and the fan checks. Sets THERMAL and THERMAL_FROM (notify), or leaves them empty.
+read_thermal_cheap() {
+  local out level
+  THERMAL=""
+  THERMAL_FROM=""
+  out=$("$NOTIFYUTIL" -g com.apple.system.thermalpressurelevel 2>/dev/null) || return 0
+  level=$(awk '$1 == "com.apple.system.thermalpressurelevel" && NF == 2 && !seen { print $2; seen = 1 }' <<<"$out")
+  case "$level" in
+    0) THERMAL=Nominal ;;
+    1) THERMAL=Moderate ;;
+    2) THERMAL=Heavy ;;
+    3) THERMAL=Trapping ;;
+    4) THERMAL=Sleeping ;;
+    *) return 0 ;;
+  esac
+  THERMAL_FROM=notify
+}
+
+# The fan helper runs as root here, so it must be a regular, executable, root-owned file no one else can write, in a
+# directory chain that is root-owned and closed to group and other writes (as the guard itself). Sets SMC_WHY.
+smc_trusted() {
+  local owner perm why
+  SMC_WHY=""
+  if [ ! -e "$SMC" ]; then SMC_WHY="$SMC is not installed"; return 1; fi
+  if [ ! -f "$SMC" ] || [ -L "$SMC" ]; then SMC_WHY="$SMC is not a regular file"; return 1; fi
+  owner=$(stat -f %u "$SMC" 2>/dev/null || echo "")
+  perm=$(stat -f %Lp "$SMC" 2>/dev/null || echo "")
+  if [ "$owner" != 0 ] && [ "$owner" != "$TRUST_UID" ]; then SMC_WHY="$SMC is not owned by root"; return 1; fi
+  case "$perm" in
+    *[2367]? | *[2367]) SMC_WHY="$SMC is writable by group or others"; return 1 ;;
+  esac
+  if ! why=$(open_dir_above "$(dirname "$SMC")"); then SMC_WHY=$why; return 1; fi
+  if [ ! -x "$SMC" ]; then SMC_WHY="$SMC is not executable"; return 1; fi
+  return 0
+}
+
+# The fans through the helper, read-only. Sets FAN_READ (1 when the count and every fan were read), FAN_COUNT,
+# FAN_PATH (how this Mac's fans can be set, or unsupported) and, one word per fan, FAN_RPMS, FAN_MINS, FAN_MAXS
+# (whole RPM or null) and FAN_MODES (auto, manual or unknown).
+read_fans() {
+  local out n
+  FAN_READ=0
+  FAN_COUNT=""
+  FAN_PATH=""
+  FAN_RPMS=""
+  FAN_MINS=""
+  FAN_MAXS=""
+  FAN_MODES=""
+  smc_trusted || return 0
+  out=$("$SMC" read 2>/dev/null) || return 0
+  FAN_COUNT=$(sed -n 's/^{"schema":"lidguard-smc\/1",.*"count":\([0-9]\),.*/\1/p' <<<"$out" | awk 'NR == 1')
+  FAN_PATH=$(sed -n 's/^{"schema":"lidguard-smc\/1",.*"control":"\([a-z-]*\)".*/\1/p' <<<"$out" | awk 'NR == 1')
+  if ! is_uint "$FAN_COUNT"; then FAN_COUNT=""; return 0; fi
+  # (a Mac with no fans leaves the last four lines empty, and $(...) drops them: those reads meet the end)
+  {
+    read -r n || true
+    read -r FAN_RPMS || true
+    read -r FAN_MINS || true
+    read -r FAN_MAXS || true
+    read -r FAN_MODES || true
+  } <<EOF
+$(awk '
+  function num(s, k,   i, r) {
+    i = index(s, "\"" k "\":"); if (!i) return "null"
+    r = substr(s, i + length(k) + 3)
+    if (match(r, /^[0-9]+/) && RLENGTH <= 6) return substr(r, 1, RLENGTH)
+    return "null"
+  }
+  function mode(s,   i, r) {
+    i = index(s, "\"mode\":\""); if (!i) return "unknown"
+    r = substr(s, i + 8)
+    if (r ~ /^auto"/) return "auto"
+    if (r ~ /^manual"/) return "manual"
+    return "unknown"
+  }
+  /^\{"index":[0-9],/ { n++; rp = rp " " num($0, "actual_rpm"); mn = mn " " num($0, "min_rpm"); mx = mx " " num($0, "max_rpm"); md = md " " mode($0) }
+  END { print n + 0; print substr(rp, 2); print substr(mn, 2); print substr(mx, 2); print substr(md, 2) }' <<<"$out")
+EOF
+  if [ "$n" = "$FAN_COUNT" ]; then FAN_READ=1; fi
+}
+
+# Every reading, plus MISSING: the readings the rules need that this pass could not take. With "cheap", thermal pressure
+# comes from the system's notification instead of powermetrics (a pass while off). A Mac counts as a laptop when
 # it shows a battery or a lid now, or ever did (remembered in the state directory), so a laptop whose battery stops
 # answering is not mistaken for a desktop.
 take_readings() {
   SD=$(read_sleep_disabled)
-  read_thermal
+  if [ "${1:-}" = cheap ]; then read_thermal_cheap; else read_thermal; fi
   read_batt
   read_battery
   read_lid
+  # Fans and history are extras: nothing in them may fail a pass, so they run outside errexit.
+  read_fans || FAN_READ=0
   LAPTOP=0
   if [ "$HAS_INTERNAL" = 1 ] || [ "$BATTERY_FOUND" = 1 ] || [ -n "$LID" ]; then
     LAPTOP=1
@@ -402,6 +520,237 @@ readings_line() {
   fi
   printf 'thermal=%s%s battery=%s charge=%s power=%s lid=%s sleep-disabled=%s' \
     "${THERMAL:-?}" "${THERMAL_FROM:+ ($THERMAL_FROM)}" "$temp" "$pct" "${SOURCE:-?}" "$lid" "${SD:-?}"
+}
+
+# " fans=4461,4433 rpm" when the fans were read and there are any, else nothing.
+fans_words() {
+  if [ "${FAN_READ:-0}" = 1 ] && [ -n "$FAN_RPMS" ]; then printf ' fans=%s rpm' "$(printf '%s' "$FAN_RPMS" | tr ' ' ',')"; fi
+}
+
+# ------------------------------------------------------------------------------------------------------- the history
+
+# TEXT as a JSON string: control characters dropped, backslashes and quotes escaped, at most 300 characters. The
+# guard's own words are ASCII, so cutting by bytes never splits a character.
+json_str() {
+  local text
+  text=$(printf '%s' "$1" | tr -d '\000-\037' | cut -c 1-300)
+  text=${text//\\/\\\\}
+  text=${text//\"/\\\"}
+  printf '"%s"' "$text"
+}
+
+# TEXT as one line for a key=value file: control characters dropped, at most 300 characters.
+one_line() {
+  printf '%s' "$1" | tr -d '\000-\037' | cut -c 1-300
+}
+
+# write_atomic FILE TEXT: a reader sees the old file or the new one, never half of either.
+write_atomic() {
+  local tmp
+  tmp="$(dirname "$1")/.$(basename "$1").$$"
+  printf '%s\n' "$2" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$1"
+}
+
+# The time at the start of the first line read: the digits after {"t":, or nothing.
+line_time() {
+  sed -n '1s/^{"t":\([0-9]\{1,12\}\),.*/\1/p'
+}
+
+history_bytes() {
+  local total=0 f size
+  for f in "$HISTORY_FILE" "$STATE_DIR"/history.*.jsonl; do
+    [ -f "$f" ] || continue
+    size=$(stat -f %z "$f" 2>/dev/null || echo 0)
+    is_uint "$size" && total=$((total + size))
+  done
+  echo "$total"
+}
+
+# The highest N with a history.N.jsonl, the rotated files being numbered 1 (newest) up without gaps.
+history_last_index() {
+  local i=0
+  while [ "$i" -lt "$HISTORY_SEGMENTS_MAX" ] && [ -f "$STATE_DIR/history.$((i + 1)).jsonl" ]; do i=$((i + 1)); done
+  echo "$i"
+}
+
+# Drop rotated files whose newest line is older than HISTORY_DAYS, then the oldest until the whole history is within
+# HISTORY_MAX_MB.
+history_prune() {
+  local n last max
+  n=$(history_last_index)
+  while [ "$n" -ge 1 ]; do
+    last=$(tail -n 1 "$STATE_DIR/history.$n.jsonl" 2>/dev/null | line_time)
+    if is_uint "$last" && [ $((NOW - last)) -le $((CFG_HISTORY_DAYS * 86400)) ]; then break; fi
+    rm -f "$STATE_DIR/history.$n.jsonl"
+    n=$((n - 1))
+  done
+  max=$((CFG_HISTORY_MAX_MB * 1048576))
+  while [ "$n" -ge 1 ] && [ "$(history_bytes)" -gt "$max" ]; do
+    rm -f "$STATE_DIR/history.$n.jsonl"
+    n=$((n - 1))
+  done
+}
+
+# Rotate the current file once it holds a day, or its share of HISTORY_MAX_MB (spread over HISTORY_DAYS + 1 files):
+# each history.N.jsonl moves to N+1 and the current file becomes history.1.jsonl. Renames only, so a reader that has a
+# file open keeps reading whole lines.
+history_rotate() {
+  local size first cap i
+  [ -f "$HISTORY_FILE" ] || return 0
+  size=$(stat -f %z "$HISTORY_FILE" 2>/dev/null || echo 0)
+  is_uint "$size" || size=0
+  first=$(head -n 1 "$HISTORY_FILE" 2>/dev/null | line_time)
+  if is_uint "$HISTORY_SEGMENT_BYTES"; then cap=$HISTORY_SEGMENT_BYTES; else cap=$((CFG_HISTORY_MAX_MB * 1048576 / (CFG_HISTORY_DAYS + 1))); fi
+  if [ "$size" -lt "$cap" ]; then
+    if ! is_uint "$first" || [ $((NOW - first)) -lt 86400 ]; then return 0; fi
+  fi
+  i=$(history_last_index)
+  if [ "$i" -ge "$HISTORY_SEGMENTS_MAX" ]; then i=$((HISTORY_SEGMENTS_MAX - 1)); fi
+  while [ "$i" -ge 1 ]; do
+    mv -f "$STATE_DIR/history.$i.jsonl" "$STATE_DIR/history.$((i + 1)).jsonl"
+    i=$((i - 1))
+  done
+  mv -f "$HISTORY_FILE" "$STATE_DIR/history.1.jsonl"
+  history_prune
+}
+
+# Append one line with a single write of under 1 KB, so a reader never meets half a line. Never fails a pass.
+history_append() {
+  [ "$CFG_HISTORY" = 1 ] || return 0
+  history_rotate || true
+  printf '%s\n' "$1" >>"$HISTORY_FILE" 2>/dev/null || true
+}
+
+# record_event FIELDS: an event line, FIELDS being the JSON members after "t".
+record_event() {
+  history_append "{\"t\":$NOW,$1}"
+}
+
+# The pass's readings as one JSON line: appended to the history and written to last-pass.json, the source of the
+# readings in `lidguard status --json`. ON is true or false.
+record_pass() {
+  local on=$1 bc=null ch=null th=null src=null pw=null lid=null sd=null fans=null laptop=false rise=null over=null line
+  if [ -n "$TEMP_CC" ]; then bc=$(celsius "$TEMP_CC"); fi
+  if [ -n "$PCT" ]; then ch=$PCT; fi
+  if [ -n "$THERMAL" ]; then th="\"$THERMAL\""; src="\"$THERMAL_FROM\""; fi
+  if [ -n "$SOURCE" ]; then pw="\"$SOURCE\""; fi
+  if [ -n "$LID" ]; then lid="\"$LID\""; fi
+  case "$SD" in 0) sd=false ;; 1) sd=true ;; esac
+  if [ "$FAN_READ" = 1 ]; then fans="[$(printf '%s' "$FAN_RPMS" | tr ' ' ',')]"; fi
+  if [ "$LAPTOP" = 1 ]; then laptop=true; fi
+  if [ -n "${RISE_CC:-}" ]; then rise=$(celsius "$RISE_CC"); over=$RISE_S; fi
+  line="{\"t\":$NOW,\"kind\":\"pass\",\"on\":$on,\"thermal\":$th,\"thermal_source\":$src,\"battery_c\":$bc,\"charge_pct\":$ch,\"power\":$pw,\"lid\":$lid,\"sleep_disabled\":$sd,\"fan_rpm\":$fans,\"laptop\":$laptop,\"lid_rise_c\":$rise,\"lid_rise_s\":$over}"
+  history_append "$line"
+  write_atomic "$LAST_PASS" "$line" 2>/dev/null || true
+}
+
+# The seven safety rules: a switch-off for one of these is a trip.
+is_trip() {
+  case "$1" in
+    thermal-critical | battery-hot | battery-low | thermal-heavy | battery-warm | lid-warming | unread) return 0 ;;
+  esac
+  return 1
+}
+
+# went_off REASON DETAIL: lid-closed running has ended. Kept in last-off (for `status --json`) and in the history, and
+# every fan lidguard holds goes back to automatic.
+went_off() {
+  local reason=$1 detail=$2 trip=false
+  if is_trip "$reason"; then trip=true; fi
+  write_atomic "$LAST_OFF" "$(printf 'reason=%s\nat=%s\ntrip=%s\ndetail=%s' "$reason" "$NOW" "$trip" "$(one_line "$detail")")" 2>/dev/null || true
+  record_event "\"kind\":\"off\",\"reason\":\"$reason\",\"trip\":$trip,\"detail\":$(json_str "$detail")"
+  fans_release off || true
+}
+
+# refused KEY TEXT: the guard would not switch on. Kept in last-refused and in the history, logged, and said on stderr.
+refused() {
+  write_atomic "$LAST_REFUSED" "$(printf 'reason=%s\nat=%s\ndetail=%s' "$1" "$NOW" "$(one_line "$2")")" 2>/dev/null || true
+  record_event "\"kind\":\"refused\",\"reason\":\"$1\",\"detail\":$(json_str "$2")"
+  log "REFUSED on: $2"
+}
+
+# -------------------------------------------------------------------------------------------------------- the fans
+
+fan_state_value() {
+  [ -f "$FAN_STATE" ] || return 0
+  sed -n "s/^$1=\([0-9]\{1,12\}\)\$/\1/p" "$FAN_STATE" 2>/dev/null | awk 'NR == 1'
+}
+
+# A release that failed and is still owed: its reason, or nothing.
+fan_pending() {
+  [ -f "$FAN_STATE" ] || return 0
+  sed -n 's/^pending=\([a-z]\{1,12\}\)$/\1/p' "$FAN_STATE" 2>/dev/null | awk 'NR == 1'
+}
+
+# Give every fan back to the Mac's own control, for REASON. On success the hold is dropped; otherwise it is kept, so
+# the next pass tries again, and the failure is logged and notified once.
+fans_auto() {
+  local reason=$1 n i ok=1
+  n=$(fan_state_value fans)
+  if ! is_uint "$n" || [ "$n" -gt 8 ]; then
+    read_fans
+    n=${FAN_COUNT:-}
+  fi
+  if ! is_uint "$n" || ! smc_trusted; then
+    ok=0
+  else
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      "$SMC" set "$i" auto >/dev/null 2>&1 || ok=0
+      i=$((i + 1))
+    done
+  fi
+  if [ "$ok" = 1 ]; then
+    rm -f "$FAN_STATE"
+    log "FAN auto ($reason): every fan is back under the Mac's own control"
+    record_event "\"kind\":\"fan\",\"mode\":\"auto\",\"reason\":\"$reason\",\"ok\":true"
+    return 0
+  fi
+  # The release stays owed (pending) until the SMC takes it, whatever the readings say meanwhile.
+  if [ -z "$(fan_pending)" ]; then
+    log "ERROR: could not give the fans back to automatic ($reason)${SMC_WHY:+: $SMC_WHY}; trying again every pass"
+    notify "lidguard could not give the fans back to automatic. It tries again every pass; a restart also does it."
+    record_event "\"kind\":\"fan\",\"mode\":\"auto\",\"reason\":\"$reason\",\"ok\":false"
+    if [ -f "$FAN_STATE" ]; then
+      write_atomic "$FAN_STATE" "$(grep -v '^pending=' "$FAN_STATE" 2>/dev/null; echo "pending=$reason")" 2>/dev/null || true
+    fi
+  fi
+  return 1
+}
+
+# Give the fans back if lidguard holds them.
+fans_release() {
+  [ -f "$FAN_STATE" ] || return 0
+  fans_auto "$1"
+}
+
+# Every pass, after the readings: a hold ends when its time is up, when fan control is switched off in the config,
+# when the fans, the thermal pressure or (on a laptop) the battery temperature cannot be read, and on heat (thermal
+# pressure Heavy or worse, or the battery at or over BATTERY_WARM_C). If the fans read automatic again on their own
+# (another tool, a wake), the hold is simply dropped.
+fan_pass() {
+  local until pending
+  [ -f "$FAN_STATE" ] || return 0
+  pending=$(fan_pending)
+  if [ -n "$pending" ]; then fans_auto "$pending" || true; return 0; fi
+  until=$(fan_state_value until)
+  if ! is_uint "$until" || [ "$NOW" -ge "$until" ]; then fans_auto expired || true; return 0; fi
+  if [ "$CFG_FAN_CONTROL" != 1 ]; then fans_auto disabled || true; return 0; fi
+  if [ "$FAN_READ" != 1 ] || [ -z "$THERMAL" ]; then fans_auto unread || true; return 0; fi
+  if [ "$LAPTOP" = 1 ] && [ -z "$TEMP_CC" ]; then fans_auto unread || true; return 0; fi
+  case "$THERMAL" in
+    Heavy | Trapping | Sleeping) fans_auto heat || true; return 0 ;;
+  esac
+  if [ -n "$TEMP_CC" ] && [ "$TEMP_CC" -ge $((CFG_BATTERY_WARM_C * 100)) ]; then fans_auto heat || true; return 0; fi
+  case " $FAN_MODES " in
+    *" manual "* | *" unknown "*) ;;
+    *)
+      rm -f "$FAN_STATE"
+      log "FAN: the fans read automatic again without lidguard; the hold is dropped"
+      record_event "\"kind\":\"fan\",\"mode\":\"auto\",\"reason\":\"outside\",\"ok\":true"
+      ;;
+  esac
+  return 0
 }
 
 # ---------------------------------------------------------------------------------------------------------- the state
@@ -519,6 +868,7 @@ switch_off() {
   drop_state
   set_sleep_disabled 0 || ok=1
   log "OFF ($reason): $detail"
+  went_off "$reason" "$detail" || true
   if [ "$ok" = 0 ]; then
     notify "Lid-closed running switched off: $detail"
   else
@@ -610,20 +960,20 @@ EOF
   return 0
 }
 
-# Why an arm is refused on these readings, or nothing. A windowed rule whose condition holds now refuses too, so
-# switching on is never one window away from switching off.
+# Why an arm is refused on these readings, as KEY|TEXT, or nothing. A windowed rule whose condition holds now refuses
+# too, so switching on is never one window away from switching off.
 arm_block() {
-  if [ -n "$MISSING" ]; then echo "cannot read: $MISSING"; return 0; fi
+  if [ -n "$MISSING" ]; then echo "unread|cannot read: $MISSING"; return 0; fi
   case "$THERMAL" in
-    Trapping | Sleeping) echo "thermal pressure is $THERMAL"; return 0 ;;
-    Heavy) echo "thermal pressure is Heavy"; return 0 ;;
+    Trapping | Sleeping) echo "thermal-critical|thermal pressure is $THERMAL"; return 0 ;;
+    Heavy) echo "thermal-heavy|thermal pressure is Heavy"; return 0 ;;
   esac
   if [ -n "$TEMP_CC" ] && [ "$TEMP_CC" -ge $((CFG_BATTERY_WARM_C * 100)) ]; then
-    echo "the battery is at $(celsius "$TEMP_CC") C (warm mark $CFG_BATTERY_WARM_C C)"
+    echo "battery-warm|the battery is at $(celsius "$TEMP_CC") C (warm mark $CFG_BATTERY_WARM_C C)"
     return 0
   fi
   if [ "$SOURCE" = battery ] && [ -n "$PCT" ] && [ "$PCT" -le "$CFG_BATTERY_LOW_PCT" ]; then
-    echo "the charge is $PCT% on battery (floor $CFG_BATTERY_LOW_PCT%)"
+    echo "battery-low|the charge is $PCT% on battery (floor $CFG_BATTERY_LOW_PCT%)"
     return 0
   fi
   return 0
@@ -644,6 +994,34 @@ prepare() {
   log_config_notes
 }
 
+# A pass with lid-closed running off: enable sleep if anything disabled it, then, with HISTORY=1 or a fan hold, take
+# the readings (thermal pressure from the cheap source unless HISTORY_POWERMETRICS_OFF=1), record them and check the
+# hold. Returns 1 only when sleep could not be enabled.
+off_pass() {
+  local rc=0 how=cheap
+  rm -f "$LID_TEMPS"
+  SD=$(read_sleep_disabled)
+  if [ "$SD" != 0 ]; then
+    if set_sleep_disabled 0; then
+      log "RESET: sleep was disabled (read ${SD:-unreadable}) with lid-closed running off (a restart, a crash or a manual pmset); sleep is enabled again"
+      [ "$SD" = 1 ] && notify "Sleep was disabled without lidguard asking for it. It is enabled again."
+      record_event '"kind":"reset"' || true
+    else
+      log "ERROR: could not enable sleep (disablesleep reads ${SD:-unreadable}); trying again next pass"
+      rc=1
+    fi
+  fi
+  if [ "$CFG_HISTORY" = 1 ] || [ -f "$FAN_STATE" ]; then
+    if [ "$CFG_HISTORY_POWERMETRICS_OFF" = 1 ]; then how=full; fi
+    RISE_CC=""
+    RISE_S=""
+    take_readings "$how"
+    record_pass false || true
+    fan_pass || true
+  fi
+  return "$rc"
+}
+
 tick() {
   need_root tick
   prepare
@@ -656,43 +1034,46 @@ tick() {
     corrupt)
       log "the state file is unreadable or corrupt; lid-closed running counts as off"
       drop_state
+      went_off corrupt "the state file was unreadable or corrupt" || true
       ;;
     rebooted)
       log "the Mac restarted since lid-closed running was switched on until further notice; that mode ends at a restart"
       drop_state
+      went_off restart "the Mac restarted; lid-closed running until further notice ends at a restart" || true
       ;;
   esac
 
   if [ "$ARMED" = 0 ]; then
-    rm -f "$LID_TEMPS"
-    SD=$(read_sleep_disabled)
-    if [ "$SD" != 0 ]; then
-      if set_sleep_disabled 0; then
-        log "RESET: sleep was disabled (read ${SD:-unreadable}) with lid-closed running off (a restart, a crash or a manual pmset); sleep is enabled again"
-        [ "$SD" = 1 ] && notify "Sleep was disabled without lidguard asking for it. It is enabled again."
-      else
-        log "ERROR: could not enable sleep (disablesleep reads ${SD:-unreadable}); trying again next pass"
-        return 1
-      fi
-    fi
-    return 0
+    off_pass
+    return $?
   fi
 
+  RISE_CC=""
+  RISE_S=""
   take_readings
   if [ "$SD" = 0 ]; then
     log "sleep was enabled outside lidguard (pmset disablesleep 0); lid-closed running is off"
     drop_state
+    went_off external "sleep was enabled outside lidguard (pmset disablesleep 0)" || true
+    record_pass false || true
     return 0
   fi
   update_windows
+  if [ "$LID" = closed ] && [ "$SOURCE" = battery ] && [ -f "$LID_TEMPS" ]; then
+    read -r RISE_CC RISE_S <<EOF
+$(lid_rise)
+EOF
+  fi
   local till=""
   if [ "$S_MODE" = timed ]; then till=" until $(date -r "$S_DEADLINE" '+%H:%M')"; fi
-  log "pass: $(readings_line) mode=$S_MODE$till"
+  log "pass: $(readings_line) mode=$S_MODE$till$(fans_words)"
+  record_pass true || true
   check_rules
   if [ -n "$TRIP_REASON" ]; then
     switch_off "$TRIP_REASON" "$TRIP_DETAIL"
     return $?
   fi
+  fan_pass || true
   if [ "$LID" = closed ]; then
     if [ "$S_CLOSURE_DONE" != 1 ]; then
       "$PMSET" displaysleepnow >/dev/null 2>&1 || true
@@ -716,7 +1097,7 @@ arm() {
     *)
       if ! is_uint "$what" || [ "$what" -lt 60 ] || [ "$what" -gt $((CFG_MAX_HOURS * 3600)) ]; then
         echo "lidguard-guard: refused: the duration must be 1 minute to $CFG_MAX_HOURS hours (MAX_HOURS)" >&2
-        log "REFUSED on: duration $what s is outside 60 s to $CFG_MAX_HOURS h"
+        refused too-long "duration $what s is outside 60 s to $CFG_MAX_HOURS h"
         exit 2
       fi
       ;;
@@ -729,8 +1110,8 @@ arm() {
   take_readings
   block=$(arm_block)
   if [ -n "$block" ]; then
-    echo "lidguard-guard: refused: $block ($(readings_line))" >&2
-    log "REFUSED on: $block"
+    echo "lidguard-guard: refused: ${block#*|} ($(readings_line))" >&2
+    refused "${block%%|*}" "${block#*|}"
     exit 2
   fi
   S_SINCE=$NOW
@@ -740,7 +1121,7 @@ arm() {
     S_BOOT=$(boot_id)
     if [ -z "$S_BOOT" ]; then
       echo "lidguard-guard: refused: cannot read the boot session, so an open-ended mode could outlive a restart" >&2
-      log "REFUSED on: the boot session is unreadable"
+      refused boot-unreadable "the boot session is unreadable"
       exit 2
     fi
   else
@@ -758,6 +1139,12 @@ arm() {
     log "ERROR: disablesleep did not read 1 after setting it; left off"
     exit 1
   fi
+  rm -f "$LAST_REFUSED"
+  if [ "$S_MODE" = timed ]; then
+    record_event "\"kind\":\"on\",\"mode\":\"timed\",\"until\":$S_DEADLINE"
+  else
+    record_event '"kind":"on","mode":"indefinite","until":null'
+  fi
   if [ "$S_MODE" = timed ]; then
     log "ON: until $(date -r "$S_DEADLINE" '+%Y-%m-%d %H:%M') ($((what / 60)) min); $(readings_line)"
     echo "on: the Mac keeps running with the lid closed until $(date -r "$S_DEADLINE" '+%H:%M') at the latest"
@@ -768,12 +1155,15 @@ arm() {
 }
 
 disarm() {
+  local was_on=0
   need_root disarm
   prepare
   take_lock 20 || true
+  [ -e "$STATE" ] && was_on=1
   drop_state
   if set_sleep_disabled 0; then
     log "OFF (asked): switched off by the user"
+    if [ "$was_on" = 1 ]; then went_off asked "switched off by the user" || true; else fans_release off || true; fi
     echo "off: closing the lid sleeps the Mac"
   else
     log "ERROR: disablesleep did not read 0 after switching off"
@@ -792,11 +1182,113 @@ show_config() {
   [ -z "$CONFIG_NOTE_TEXT" ] || printf '%s' "$CONFIG_NOTE_TEXT" >&2
 }
 
+# For `lidguard status --json`: each key as "KEY value default low high", then each note as "note TEXT".
+show_config_spec() {
+  local key value line
+  load_config
+  for key in $CFG_KEYS; do
+    eval "value=\$CFG_$key"
+    echo "$key $value $(cfg_spec "$key")"
+  done
+  while IFS= read -r line; do
+    if [ -n "$line" ]; then echo "note $line"; fi
+  done <<EOF
+$CONFIG_NOTE_TEXT
+EOF
+}
+
 show_readings() {
   load_config
   take_readings
-  readings_line; echo
+  readings_line; fans_words; echo
   echo "laptop=$LAPTOP missing=${MISSING:-none}"
+}
+
+refuse_fan() {
+  echo "lidguard-guard: refused: $*" >&2
+  log "REFUSED fan: $*"
+  exit 2
+}
+
+# Hold every fan at WHAT RPM (each clamped to its own minimum and maximum) for FAN_HOLD_MINUTES, or give them back
+# (WHAT auto). A hold is refused unless FAN_CONTROL=1, the helper is trusted, the fans read, this Mac's SMC has the
+# keys a write needs, and the Mac is not hot: while it is, the Mac's own control stays in charge. Asking again while
+# held renews the hold.
+fan_cmd() {
+  local what=$1 i lo hi target words="" until
+  need_root fan
+  prepare
+  if ! take_lock 20; then
+    echo "lidguard-guard: another lidguard-guard is running; try again" >&2
+    exit 1
+  fi
+  if [ "$what" = auto ]; then
+    if [ ! -f "$FAN_STATE" ]; then
+      echo "fans: lidguard holds no fan; nothing changed"
+      return 0
+    fi
+    if fans_auto asked; then
+      echo "fans: automatic (the Mac controls them)"
+      return 0
+    fi
+    echo "lidguard-guard: the SMC did not take automatic mode${SMC_WHY:+ ($SMC_WHY)}; the guard tries again every pass" >&2
+    exit 1
+  fi
+  [ "$CFG_FAN_CONTROL" = 1 ] || refuse_fan "fan control is off; set FAN_CONTROL=1 in $CONF to allow it"
+  smc_trusted || refuse_fan "the fan helper cannot be used: $SMC_WHY"
+  read_fans
+  [ "$FAN_READ" = 1 ] || refuse_fan "the fans could not be read"
+  [ "$FAN_COUNT" -gt 0 ] || refuse_fan "this Mac reports no fans"
+  case "$FAN_PATH" in
+    apple-silicon | intel-md | intel-fs) ;;
+    *) refuse_fan "unsupported on this Mac: its SMC lacks the keys a fan write needs" ;;
+  esac
+  read_thermal_cheap
+  [ -n "$THERMAL" ] || read_thermal
+  read_battery
+  case "$THERMAL" in
+    '') refuse_fan "thermal pressure could not be read" ;;
+    Heavy | Trapping | Sleeping) refuse_fan "thermal pressure is $THERMAL; the Mac's own fan control stays in charge while it is hot" ;;
+  esac
+  if [ -n "$TEMP_CC" ] && [ "$TEMP_CC" -ge $((CFG_BATTERY_WARM_C * 100)) ]; then
+    refuse_fan "the battery is at $(celsius "$TEMP_CC") C (warm mark $CFG_BATTERY_WARM_C C); the Mac's own fan control stays in charge while it is hot"
+  fi
+  what=$((10#$what))
+  until=$((NOW + CFG_FAN_HOLD_MINUTES * 60))
+  # The hold is written before the first write, so whatever happens next, the guard knows to give the fans back.
+  write_atomic "$FAN_STATE" "$(printf 'rpm=%s\nuntil=%s\nfans=%s' "$what" "$until" "$FAN_COUNT")"
+  i=0
+  for lo in $FAN_MINS; do
+    hi=$(printf "%s\n" "$FAN_MAXS" | awk -v n=$((i + 1)) '{ print $n }')
+    if ! is_uint "$lo" || ! is_uint "$hi" || [ "$lo" -gt "$hi" ]; then
+      fans_auto unread || true
+      echo "lidguard-guard: fan $i's range could not be read; giving every fan back to automatic" >&2
+      exit 1
+    fi
+    target=$what
+    if [ "$target" -lt "$lo" ]; then target=$lo; fi
+    if [ "$target" -gt "$hi" ]; then target=$hi; fi
+    if ! "$SMC" set "$i" "$target" >/dev/null 2>&1; then
+      fans_auto unread || true
+      echo "lidguard-guard: the SMC did not take $target rpm for fan $i; giving every fan back to automatic" >&2
+      log "ERROR: fan $i did not take $target rpm; giving every fan back to automatic"
+      exit 1
+    fi
+    words="$words${words:+, }fan $i at $target rpm"
+    i=$((i + 1))
+  done
+  log "FAN manual: $words (asked $what rpm), until $(date -r "$until" '+%H:%M')"
+  record_event "\"kind\":\"fan\",\"mode\":\"manual\",\"rpm\":$what,\"until\":$until"
+  echo "fans: $words until $(date -r "$until" '+%H:%M') (FAN_HOLD_MINUTES $CFG_FAN_HOLD_MINUTES), then automatic; ask again to renew"
+}
+
+# At the start of the loop (every boot, every restart of the job): give back any fan a hold from before left manual.
+boot_fans() {
+  mkdir -p "$STATE_DIR"
+  load_config
+  [ -f "$FAN_STATE" ] || return 0
+  take_lock 20 || return 0
+  fans_auto boot || true
 }
 
 # One pass in a subshell with errexit on, so a pass that fails, whatever the cause, ends only itself. The subshell
@@ -837,6 +1329,11 @@ loop() {
   load_config
   NOW=$(now)
   log "loop: started, a pass every $CFG_INTERVAL_SECONDS s"
+  (
+    # shellcheck disable=SC2016
+    MYPID=$(exec /bin/sh -c 'echo $PPID')
+    boot_fans
+  )
   while [ "$LOOP_STOP" = 0 ]; do
     isolated_tick
     rc=$?
@@ -902,7 +1399,7 @@ status_root() {
   echo "interval=$CFG_INTERVAL_SECONDS"
   if [ -f "$SUDOERS" ]; then echo "passwordless=on"; else echo "passwordless=off"; fi
   take_readings
-  echo "readings=$(readings_line)"
+  echo "readings=$(readings_line)$(fans_words)"
   echo "missing=${MISSING:-none}"
 }
 
@@ -1059,6 +1556,8 @@ uninstall() {
   need_root uninstall
   installed=$(/usr/bin/plutil -extract ProgramArguments.1 raw -o - "$PLIST" 2>/dev/null || true)
   if [ -d "$STATE_DIR" ]; then take_lock 20 || true; fi
+  load_config
+  fans_release uninstall || echo "lidguard-guard: the fans could not be given back to automatic; a restart does it" >&2
   drop_state
   if set_sleep_disabled 0; then
     log "OFF (uninstall): lidguard is being removed"
@@ -1072,14 +1571,17 @@ uninstall() {
   rm -f "$PLIST" "$RESET_PLIST" "$SUDOERS"
   release_lock
   rm -rf "$STATE_DIR"
-  if [ "$SELF" = "$installed" ] || [ "$SELF" = "$DEFAULT_GUARD" ]; then rm -f "$SELF"; fi
+  if [ "$SELF" = "$installed" ] || [ "$SELF" = "$DEFAULT_GUARD" ]; then
+    rm -f "$SELF"
+    if [ "$SMC" = "$(dirname "$SELF")/lidguard-smc" ]; then rm -f "$SMC"; fi
+  fi
   echo "lidguard: guard removed and lid-closed running off. Left in place: the log ($LOG*) and $CONF if you made one."
   return "$rc"
 }
 
 usage() {
   echo "usage: lidguard-guard loop | tick | kick | arm SECONDS|indefinite | disarm | status | check-reset" >&2
-  echo "       | passwordless on|off | uninstall | config | readings | version" >&2
+  echo "       | passwordless on|off | fan auto|RPM | uninstall | config | config-spec | readings | version" >&2
   exit 64
 }
 
@@ -1091,7 +1593,16 @@ case "$verb" in
     [ $# -eq 1 ] || usage
     case "$1" in on | off) ;; *) usage ;; esac
     ;;
-  loop | tick | kick | disarm | status | check-reset | uninstall | config | readings | version | --version)
+  fan)
+    # auto, or a whole number of RPM of at most five digits; clamped to each fan's own range later
+    [ $# -eq 1 ] || usage
+    case "$1" in
+      auto) ;;
+      '' | *[!0-9]*) usage ;;
+      *) [ "${#1}" -le 5 ] || usage ;;
+    esac
+    ;;
+  loop | tick | kick | disarm | status | check-reset | uninstall | config | config-spec | readings | version | --version)
     [ $# -eq 0 ] || usage
     ;;
   *) usage ;;
@@ -1111,6 +1622,8 @@ case "$verb" in
     ;;
   uninstall) uninstall ;;
   config) show_config ;;
+  config-spec) show_config_spec ;;
+  fan) fan_cmd "$1" ;;
   readings) show_readings ;;
   version | --version) echo "lidguard-guard $LIDGUARD_VERSION" ;;
 esac

@@ -8,6 +8,11 @@
 #   lidguard on             the same until `lidguard off` or the next restart (the guard still watches)
 #   lidguard off            back to normal: closing the lid sleeps the Mac
 #   lidguard status         the mode, the guard and its latest log lines
+#   lidguard status --json  the same and more as a lidguard-status/1 document (docs/contract.md)
+#   lidguard history [--json] [--since 24h|7d] [--step raw|1m|5m|15m|1h]
+#                           the readings the guard recorded: a summary and sparklines, or lidguard-history/1
+#   lidguard fan            the fans: speed, range, mode, and whether lidguard holds them
+#   lidguard fan RPM|auto   hold every fan at RPM for FAN_HOLD_MINUTES (needs FAN_CONTROL=1), or give them back
 #   lidguard kick           one guard pass now, and what it logged
 #   lidguard passwordless on|off   let your account run the root guard through sudo without a password, or stop it
 #   lidguard uninstall      removes the guard and switches lid-closed running off
@@ -22,7 +27,7 @@ export LC_ALL=C
 # The system's own tools only (a GNU stat or sed earlier in PATH would read differently).
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-LIDGUARD_VERSION=0.1.0
+LIDGUARD_VERSION=0.2.0
 LABEL=io.ivy.lidguard.guard
 RESET_LABEL=io.ivy.lidguard.reset
 
@@ -32,6 +37,8 @@ SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSADMINCTL=${LIDGUARD_SYSADMINCTL:-/usr/sbin/sysadminctl}
 GUARD=${LIDGUARD_GUARD:-/usr/local/libexec/lidguard-guard}
 SUDOERS=${LIDGUARD_SUDOERS:-/etc/sudoers.d/lidguard}
+SMC=${LIDGUARD_SMC:-$(dirname "$GUARD")/lidguard-smc}
+SW_VERS=${LIDGUARD_SW_VERS:-/usr/bin/sw_vers}
 
 # Already root (sudo lidguard install, sudo make install): run it directly. Otherwise sudo, through the askpass helper
 # when one is set and there is no terminal to ask on (a script, a desktop app).
@@ -79,9 +86,10 @@ GROUP=${LIDGUARD_GROUP:-wheel}
 TRUST_UID=${LIDGUARD_TRUST_UID:-0}
 
 usage() {
-  echo "usage: lidguard install [--passwordless] | on [DURATION] | off | status | kick | passwordless on|off" >&2
-  echo "       | uninstall | version" >&2
+  echo "usage: lidguard install [--passwordless] | on [DURATION] | off | status [--json] | kick" >&2
+  echo "       | history [--json] [--since D] [--step S] | fan [RPM|auto] | passwordless on|off | uninstall | version" >&2
   echo "       DURATION: 90m, 2h or 1h30m (lid-closed running ends by itself after it)" >&2
+  echo "       D: 90m, 24h, 7d (up to 30d); S: raw, 1m, 5m, 15m or 1h" >&2
   exit 64
 }
 
@@ -113,6 +121,15 @@ HERE=$(script_dir)
 source_guard() {
   local f
   for f in "${LIDGUARD_SOURCE_GUARD:-}" "$HERE/../libexec/lidguard-guard"; do
+    if [ -n "$f" ] && [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
+  done
+  return 1
+}
+
+# The fan helper built next to this script (`make` builds libexec/lidguard-smc), if any.
+source_smc() {
+  local f
+  for f in "${LIDGUARD_SOURCE_SMC:-}" "$HERE/../libexec/lidguard-smc"; do
     if [ -n "$f" ] && [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
   done
   return 1
@@ -258,8 +275,9 @@ render_plist() {
 # independent job ($RESET_LABEL) uses only /bin/sh and pmset: at boot and every 5 minutes it enables sleep again
 # whenever the guard or its plist is gone, so a half-removed lidguard cannot leave the Mac unable to sleep.
 do_install() {
-  local passwordless=${1:-} src template reset_template tmp tmp_reset
+  local passwordless=${1:-} src smc_src="" template reset_template tmp tmp_reset
   src=$(source_guard) || die "cannot find lidguard-guard next to this script ($HERE/../libexec)"
+  smc_src=$(source_smc) || smc_src=""
   template=$(plist_template "$LABEL") || die "cannot find the LaunchDaemon template $LABEL.plist"
   reset_template=$(plist_template "$RESET_LABEL") || die "cannot find the LaunchDaemon template $RESET_LABEL.plist"
   check_root_path "$(dirname "$(dirname "$GUARD")")"
@@ -276,6 +294,15 @@ do_install() {
     as_root chmod 755 "$GUARD"
   else
     as_root install -m 755 -o "$OWNER" -g "$GROUP" "$src" "$GUARD"
+  fi
+  # The fan helper goes beside the guard, root-owned, since the guard runs it as root.
+  if [ -z "$smc_src" ]; then
+    echo "lidguard: the fan helper is not built (run make first); fans stay unread and uncontrolled"
+  elif [ "$smc_src" -ef "$SMC" ]; then
+    as_root chown "$OWNER:$GROUP" "$SMC"
+    as_root chmod 755 "$SMC"
+  else
+    as_root install -m 755 -o "$OWNER" -g "$GROUP" "$smc_src" "$SMC"
   fi
   as_root install -d -m 755 -o "$OWNER" -g "$GROUP" "$STATE_DIR"
   as_root install -d -m 755 -o "$OWNER" -g "$GROUP" "$(dirname "$PLIST")"
@@ -328,7 +355,7 @@ do_uninstall() {
   as_root "$PMSET" -a disablesleep 0
   as_root "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
   as_root "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
-  as_root rm -f "$PLIST" "$RESET_PLIST" "$SUDOERS" "$GUARD"
+  as_root rm -f "$PLIST" "$RESET_PLIST" "$SUDOERS" "$GUARD" "$SMC"
   as_root rm -rf "$STATE_DIR"
   echo "lidguard: guard removed and lid-closed running off. Left in place: the log ($LOG*) and $CONF if you made one."
 }
@@ -378,6 +405,29 @@ root_status() {
   [ -z "$readings" ] || echo "now: $readings"
 }
 
+status_fans_line() {
+  local rpms modes held
+  cli_read_fans
+  [ "$F_STATE" = ok ] && [ "${F_COUNT:-0}" -gt 0 ] || return 0
+  rpms=$(printf '%s\n' "$F_LINES" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $2 }')
+  modes=$(printf '%s\n' "$F_LINES" | awk '{ print $6 }' | sort -u | tr '\n' ' ')
+  held=$(kv "$STATE_DIR/fan" until)
+  if is_uint "$held"; then
+    echo "fans: $rpms rpm, held by lidguard until $(date -r "$held" '+%H:%M')"
+  elif [ "$modes" = "manual " ]; then
+    echo "fans: $rpms rpm, manual (another fan tool, not lidguard)"
+  else
+    echo "fans: $rpms rpm, ${modes% }"
+  fi
+}
+
+status_history_line() {
+  local oldest newest bytes
+  read -r oldest newest bytes <<<"$(history_extent)"
+  is_uint "$oldest" || return 0
+  echo "history: since $(date -r "$oldest" '+%Y-%m-%d %H:%M'), $((bytes / 1024)) KB (lidguard history)"
+}
+
 do_status() {
   local sd mode="" deadline="" t
   sd=$(sleep_disabled)
@@ -417,10 +467,649 @@ do_status() {
   else
     echo "guard: not installed (run: lidguard install)"
   fi
+  status_fans_line
+  status_history_line
   if [ -r "$LOG" ]; then
     echo "guard log ($LOG):"
     tail -n 4 "$LOG" | sed 's/^/  /'
   fi
+}
+
+# ------------------------------------------------------------------------------------------------- JSON and its parts
+
+is_uint() {
+  case "${1:-}" in '' | *[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 12 ]
+}
+
+iso() {
+  date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ'
+}
+
+# An instant for epoch seconds N, or null.
+j_instant() {
+  if is_uint "${1:-}"; then printf '"%s"' "$(iso "$1")"; else printf 'null'; fi
+}
+
+j_int() {
+  if is_uint "${1:-}"; then printf '%s' "$((10#$1))"; else printf 'null'; fi
+}
+
+# TEXT as a JSON string: control characters dropped, backslashes and quotes escaped, at most 400 characters.
+j_str() {
+  local text
+  text=$(printf '%s' "$1" | tr -d '\000-\037' | cut -c 1-400)
+  text=${text//\\/\\\\}
+  text=${text//\"/\\\"}
+  printf '"%s"' "$text"
+}
+
+# kv FILE KEY: the value of KEY=... in FILE, or nothing.
+kv() {
+  [ -r "$1" ] || return 0
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | awk 'NR == 1'
+}
+
+# The tokens of a guard-written JSON line, one "key value" line each, for the keys asked (values exactly as written).
+json_tokens() {
+  awk -v keys="$2" '
+    function raw(s, k,   i, r, j, c) {
+      i = index(s, "\"" k "\":"); if (!i) return ""
+      r = substr(s, i + length(k) + 3)
+      c = substr(r, 1, 1)
+      if (c == "\"") {
+        for (j = 2; j <= length(r); j++) { c = substr(r, j, 1); if (c == "\\") { j++; continue } if (c == "\"") return substr(r, 1, j) }
+        return ""
+      }
+      if (c == "[") { j = index(r, "]"); return j ? substr(r, 1, j) : "" }
+      if (match(r, /^[^,}]*/)) return substr(r, 1, RLENGTH)
+      return ""
+    }
+    NR == 1 { n = split(keys, k, " "); for (i = 1; i <= n; i++) print k[i], raw($0, k[i]) }' <<<"$1"
+}
+
+# ------------------------------------------------------------------------------------------------- status --json
+
+# launchctl's view of a job: "running PID", "not-running", or "not-loaded".
+job_state() {
+  local out state pid
+  if ! out=$("$LAUNCHCTL" print "system/$1" 2>/dev/null); then echo not-loaded; return 0; fi
+  state=$(awk '$1 == "state" && $2 == "=" && !seen { print $3; seen = 1 }' <<<"$out")
+  pid=$(awk '$1 == "pid" && $2 == "=" && !seen { print $3; seen = 1 }' <<<"$out")
+  if [ "$state" = running ] && is_uint "$pid"; then echo "running $pid"; else echo not-running; fi
+}
+
+# The fans as this user sees them, through the helper. Sets F_COUNT, F_PATH, F_LINES (one "index actual min max target
+# mode" line per fan) and F_STATE: ok, no-helper, unreadable.
+cli_read_fans() {
+  local out owner perm
+  F_COUNT=""
+  F_PATH=""
+  F_LINES=""
+  F_STATE=ok
+  F_WHY=""
+  if [ ! -f "$SMC" ] || [ ! -x "$SMC" ]; then F_STATE=no-helper; F_WHY="$SMC is not installed"; return 0; fi
+  owner=$(stat -f %u "$SMC" 2>/dev/null || echo "")
+  perm=$(stat -f %Lp "$SMC" 2>/dev/null || echo "")
+  if [ "$owner" != 0 ] && [ "$owner" != "$TRUST_UID" ]; then F_STATE=no-helper; F_WHY="$SMC is not owned by root"; return 0; fi
+  case "$perm" in *[2367]? | *[2367]) F_STATE=no-helper; F_WHY="$SMC is writable by group or others"; return 0 ;; esac
+  if ! out=$("$SMC" read 2>/dev/null); then F_STATE=unreadable; F_WHY="the helper could not read this Mac's SMC"; return 0; fi
+  F_COUNT=$(sed -n 's/^{"schema":"lidguard-smc\/1",.*"count":\([0-9]\),.*/\1/p' <<<"$out" | awk 'NR == 1')
+  F_PATH=$(sed -n 's/^{"schema":"lidguard-smc\/1",.*"control":"\([a-z-]*\)".*/\1/p' <<<"$out" | awk 'NR == 1')
+  if ! is_uint "$F_COUNT"; then F_STATE=unreadable; F_WHY="the helper gave no fan count"; return 0; fi
+  F_LINES=$(awk '
+    function num(s, k,   i, r) {
+      i = index(s, "\"" k "\":"); if (!i) return "null"
+      r = substr(s, i + length(k) + 3)
+      if (match(r, /^[0-9]+/) && RLENGTH <= 6) return substr(r, 1, RLENGTH)
+      return "null"
+    }
+    function mode(s,   i, r) {
+      i = index(s, "\"mode\":\""); if (!i) return "unknown"
+      r = substr(s, i + 8)
+      if (r ~ /^auto"/) return "auto"
+      if (r ~ /^manual"/) return "manual"
+      return "unknown"
+    }
+    /^\{"index":[0-9],/ { print num($0, "index"), num($0, "actual_rpm"), num($0, "min_rpm"), num($0, "max_rpm"), num($0, "target_rpm"), mode($0) }' <<<"$out")
+  if [ "$(printf '%s' "$F_LINES" | awk 'END { print NR }')" != "$F_COUNT" ]; then
+    F_STATE=unreadable
+    F_WHY="the helper's answer was incomplete"
+  fi
+}
+
+# The guard's config as "KEY value default low high" lines plus "note TEXT" lines; empty without a guard that has it.
+CONFIG_SPEC=""
+CONFIG_SPEC_READ=""
+config_spec() {
+  if [ -z "$CONFIG_SPEC_READ" ]; then
+    CONFIG_SPEC_READ=1
+    if [ -x "$GUARD" ]; then CONFIG_SPEC=$("$GUARD" config-spec 2>/dev/null || true); fi
+  fi
+  printf '%s\n' "$CONFIG_SPEC"
+}
+
+# spec_value KEY FALLBACK: the value in force, from config-spec.
+spec_value() {
+  local v
+  v=$(config_spec | awk -v k="$1" '$1 == k && NF == 5 { print $2; exit }')
+  is_uint "$v" && echo "$v" || echo "$2"
+}
+
+# The oldest and newest history line's time, and the bytes on disk.
+history_extent() {
+  local dir=$STATE_DIR i=0 oldest="" newest="" bytes=0 size f
+  while [ "$i" -lt 64 ] && [ -f "$dir/history.$((i + 1)).jsonl" ]; do i=$((i + 1)); done
+  if [ "$i" -gt 0 ]; then oldest=$(head -n 1 "$dir/history.$i.jsonl" 2>/dev/null | sed -n '1s/^{"t":\([0-9]\{1,12\}\),.*/\1/p'); fi
+  if [ -f "$dir/history.jsonl" ]; then
+    [ -n "$oldest" ] || oldest=$(head -n 1 "$dir/history.jsonl" 2>/dev/null | sed -n '1s/^{"t":\([0-9]\{1,12\}\),.*/\1/p')
+    newest=$(tail -n 1 "$dir/history.jsonl" 2>/dev/null | sed -n '1s/^{"t":\([0-9]\{1,12\}\),.*/\1/p')
+  elif [ "$i" -gt 0 ]; then
+    newest=$(tail -n 1 "$dir/history.1.jsonl" 2>/dev/null | sed -n '1s/^{"t":\([0-9]\{1,12\}\),.*/\1/p')
+  fi
+  for f in "$dir/history.jsonl" "$dir"/history.*.jsonl; do
+    [ -f "$f" ] || continue
+    size=$(stat -f %z "$f" 2>/dev/null || echo 0)
+    is_uint "$size" && bytes=$((bytes + size))
+  done
+  echo "${oldest:-x} ${newest:-x} $bytes"
+}
+
+# reading_status VALUE ON_A_LAPTOP_ONLY: ok when VALUE is not null; absent for a laptop-only sensor on a desktop;
+# unread otherwise.
+reading_status() {
+  if [ "$1" != null ] && [ -n "$1" ]; then echo ok
+  elif [ "$2" = laptop-only ] && [ "$LP_LAPTOP" != true ]; then echo absent
+  else echo unread
+  fi
+}
+
+status_json() {
+  local t sd mode="" since="" deadline="" on=false installed=false job loop pid=null reset health interval
+  local gversion=null hb="" hb_age=null pw_on=false pw_ok=false os_version arch pass="" tokens
+  local lp_t="" th=null src=null bc=null ch=null pw=null lid=null rise=null over=null rise_status=skipped
+  local th_s bc_s ch_s pw_s lid_s window last_off=null refused_json=null reason at trip detail lock lock_json
+  local thresholds="" notes="" line key value def lo hi fan_control fan_detail=null write_path=null held=null
+  local fans_json="" fans_at=null fc hold_rpm hold_until ext oldest newest bytes hist_enabled=false cap_fans=null sd_json
+  t=$(now)
+  sd=$(sleep_disabled)
+  if [ -r "$STATE_DIR/state" ]; then
+    mode=$(sed -n 's/^mode=\([a-z]*\)$/\1/p' "$STATE_DIR/state" | awk 'NR == 1')
+    since=$(sed -n 's/^since=\([0-9]*\)$/\1/p' "$STATE_DIR/state" | awk 'NR == 1')
+    deadline=$(sed -n 's/^deadline=\([0-9]*\)$/\1/p' "$STATE_DIR/state" | awk 'NR == 1')
+  fi
+  case "$mode" in timed | indefinite) ;; *) mode="" ;; esac
+  [ "$mode" = timed ] || deadline=""
+  if [ -n "$mode" ] && [ "$sd" = 1 ]; then on=true; else mode=""; since=""; deadline=""; fi
+
+  # the guard
+  if [ -f "$PLIST" ] && [ -x "$GUARD" ]; then installed=true; fi
+  job=$(job_state "$LABEL")
+  loop=${job%% *}
+  case "$job" in running\ *) pid=${job#* } ;; esac
+  reset=$(job_state "$RESET_LABEL")
+  case "$reset" in not-loaded) reset=not-loaded ;; *) reset=loaded ;; esac
+  interval=$(spec_value INTERVAL_SECONDS 30)
+  if [ -x "$GUARD" ]; then
+    gversion=$("$GUARD" version 2>/dev/null | sed -n 's/^lidguard-guard \([0-9][0-9.]*\)$/\1/p' | awk 'NR == 1')
+    if [ -n "$gversion" ]; then gversion="\"$gversion\""; else gversion=null; fi
+  fi
+  if [ -f "$SUDOERS" ]; then pw_on=true; fi
+  if passwordless_ready; then pw_ok=true; fi
+
+  # the guard's latest pass
+  if [ -r "$STATE_DIR/last-pass.json" ]; then pass=$(awk 'NR == 1' "$STATE_DIR/last-pass.json" 2>/dev/null || true); fi
+  LP_LAPTOP=false
+  if [ -n "$pass" ]; then
+    tokens=$(json_tokens "$pass" "t thermal thermal_source battery_c charge_pct power lid laptop lid_rise_c lid_rise_s")
+    while read -r key value; do
+      case "$key:$value" in
+        t:*) is_uint "$value" && lp_t=$value ;;
+        thermal:\"Nominal\" | thermal:\"Moderate\" | thermal:\"Heavy\" | thermal:\"Trapping\" | thermal:\"Sleeping\") th=$value ;;
+        thermal_source:\"powermetrics\" | thermal_source:\"therm\" | thermal_source:\"notify\") src=$value ;;
+        battery_c:*) [[ "$value" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] && bc=$value ;;
+        charge_pct:*) is_uint "$value" && [ "$value" -le 100 ] && ch=$value ;;
+        power:\"mains\" | power:\"battery\") pw=$value ;;
+        lid:\"open\" | lid:\"closed\") lid=$value ;;
+        laptop:true) LP_LAPTOP=true ;;
+        lid_rise_c:*) [[ "$value" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] && rise=$value ;;
+        lid_rise_s:*) is_uint "$value" && over=$value ;;
+      esac
+    done <<<"$tokens"
+  fi
+  [ "$th" != null ] || src=null
+  window=$(spec_value LID_RISE_SECONDS 600)
+  if [ -n "$lp_t" ]; then
+    hb=$lp_t
+    hb_age=$((t > lp_t ? t - lp_t : 0))
+    th_s=$(reading_status "$th" any)
+    bc_s=$(reading_status "$bc" laptop-only)
+    ch_s=$(reading_status "$ch" laptop-only)
+    pw_s=$(reading_status "$pw" any)
+    lid_s=$(reading_status "$lid" laptop-only)
+    if [ "$rise" != null ]; then rise_status=ok; else over=null; fi
+  else
+    th_s=no-data; bc_s=no-data; ch_s=no-data; pw_s=no-data; lid_s=no-data; rise_status=no-data
+  fi
+  if [ "$installed" != true ]; then health=not-installed
+  elif [ "$loop" != running ]; then health=not-running
+  elif [ -z "$hb" ]; then health=no-heartbeat
+  elif [ "$hb_age" -gt $((interval * 3)) ]; then health=stale
+  else health=ok
+  fi
+
+  # the last switch-off and refusal
+  reason=$(kv "$STATE_DIR/last-off" reason)
+  at=$(kv "$STATE_DIR/last-off" at)
+  trip=$(kv "$STATE_DIR/last-off" trip)
+  detail=$(kv "$STATE_DIR/last-off" detail)
+  case "$reason" in
+    thermal-critical | battery-hot | battery-low | thermal-heavy | battery-warm | lid-warming | unread | timer | asked | external | restart | corrupt)
+      case "$trip" in true | false) is_uint "$at" && last_off="{\"reason\":\"$reason\",\"trip\":$trip,\"detail\":$(j_str "$detail"),\"at\":$(j_instant "$at")}" ;; esac
+      ;;
+  esac
+  reason=$(kv "$STATE_DIR/last-refused" reason)
+  at=$(kv "$STATE_DIR/last-refused" at)
+  detail=$(kv "$STATE_DIR/last-refused" detail)
+  case "$reason" in
+    unread | thermal-critical | thermal-heavy | battery-warm | battery-low | too-long | boot-unreadable)
+      is_uint "$at" && refused_json="{\"reason\":\"$reason\",\"detail\":$(j_str "$detail"),\"at\":$(j_instant "$at")}"
+      ;;
+  esac
+
+  lock=$(lock_setting)
+  case "$lock" in immediate | off | unknown) lock_json="\"$lock\"" ;; *) if is_uint "$lock" && [ "$lock" -gt 0 ]; then lock_json=$((10#$lock)); else lock_json='"unknown"'; fi ;; esac
+
+  # the thresholds
+  while IFS= read -r line; do
+    case "$line" in
+      note\ *) notes="$notes${notes:+,}$(j_str "${line#note }")" ;;
+      *)
+        read -r key value def lo hi <<<"$line"
+        case "$key" in '' | *[!A-Z0-9_]*) continue ;; esac
+        if is_uint "$value" && is_uint "$def" && is_uint "$lo" && is_uint "$hi"; then
+          thresholds="$thresholds${thresholds:+,}\"$key\":{\"value\":$value,\"default\":$def,\"min\":$lo,\"max\":$hi}"
+        fi
+        ;;
+    esac
+  done <<<"$(config_spec)"
+
+  # the fans
+  cli_read_fans
+  fc=$(spec_value FAN_CONTROL 0)
+  if [ "$F_STATE" = ok ]; then
+    fans_at=$(j_instant "$t")
+    cap_fans=$F_COUNT
+    case "$F_PATH" in apple-silicon | intel-md | intel-fs) write_path="\"$F_PATH\"" ;; esac
+    while read -r key value def lo hi line; do
+      is_uint "$key" || continue
+      fans_json="$fans_json${fans_json:+,}{\"index\":$key,\"actual_rpm\":$(j_int "$value"),\"min_rpm\":$(j_int "$def"),\"max_rpm\":$(j_int "$lo"),\"target_rpm\":$(j_int "$hi"),\"mode\":\"$line\"}"
+    done <<<"$F_LINES"
+  fi
+  if [ "$F_STATE" != ok ]; then fan_control=$F_STATE; fan_detail=$(j_str "$F_WHY")
+  elif [ "$F_COUNT" = 0 ]; then fan_control=no-fans; fan_detail='"this Mac reports no fans"'
+  elif [ "$write_path" = null ]; then fan_control=unsupported; fan_detail='"this Mac'"'"'s SMC lacks the keys a fan write needs"'
+  elif [ "$fc" != 1 ]; then fan_control=off; fan_detail=$(j_str "FAN_CONTROL is 0 in $CONF")
+  else fan_control=ready
+  fi
+  hold_rpm=$(kv "$STATE_DIR/fan" rpm)
+  hold_until=$(kv "$STATE_DIR/fan" until)
+  if is_uint "$hold_rpm" && is_uint "$hold_until" && [ "$hold_rpm" -le 20000 ]; then
+    held="{\"rpm\":$((10#$hold_rpm)),\"until\":$(j_instant "$hold_until")}"
+  fi
+
+  # the history
+  ext=$(history_extent)
+  read -r oldest newest bytes <<<"$ext"
+  if [ "$installed" = true ] && [ "$(spec_value HISTORY 1)" = 1 ]; then hist_enabled=true; fi
+
+  sd_json=null
+  case "$sd" in 0) sd_json=false ;; 1) sd_json=true ;; esac
+  os_version=$("$SW_VERS" -productVersion 2>/dev/null | awk 'NR == 1' || true)
+  case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x86_64 ;; *) arch=unknown ;; esac
+
+  printf '{"schema":"lidguard-status/1","version":"%s","generated_at":%s,' "$LIDGUARD_VERSION" "$(j_instant "$t")"
+  printf '"os":{"name":"macOS","version":%s,"arch":"%s"},' "$(if [ -n "$os_version" ]; then j_str "$os_version"; else echo null; fi)" "$arch"
+  printf '"on":%s,"mode":%s,"since":%s,"until":%s,' "$on" "$(if [ -n "$mode" ]; then echo "\"$mode\""; else echo null; fi)" \
+    "$(j_instant "$since")" "$(j_instant "$deadline")"
+  printf '"setting":{"sleep_disabled":%s},' "$sd_json"
+  printf '"guard":{"installed":%s,"health":"%s","loop":"%s","pid":%s,"reset_job":"%s","path":%s,"version":%s,' \
+    "$installed" "$health" "$loop" "$pid" "$reset" "$(j_str "$GUARD")" "$gversion"
+  printf '"interval_s":%s,"heartbeat":%s,"heartbeat_age_s":%s,"passwordless":{"on":%s,"working":%s}},' \
+    "$interval" "$(j_instant "$hb")" "$hb_age" "$pw_on" "$pw_ok"
+  printf '"readings":{"at":%s,"age_s":%s,' "$(j_instant "$hb")" "$hb_age"
+  printf '"thermal_pressure":{"value":%s,"status":"%s","source":%s},' "$th" "$th_s" "$src"
+  printf '"battery_temperature":{"value":%s,"unit":"C","status":"%s"},' "$bc" "$bc_s"
+  printf '"charge":{"value":%s,"unit":"%%","status":"%s"},' "$ch" "$ch_s"
+  printf '"power_source":{"value":%s,"status":"%s"},"lid":{"value":%s,"status":"%s"},' "$pw" "$pw_s" "$lid" "$lid_s"
+  printf '"lid_rise":{"value":%s,"unit":"C","over_s":%s,"window_s":%s,"status":"%s"}},' "$rise" "$over" "$window" "$rise_status"
+  printf '"capabilities":{"laptop":%s,"lid":%s,"battery":%s,"battery_temp":%s,"thermal_source":%s,"fans":%s},' \
+    "$LP_LAPTOP" "$LP_LAPTOP" "$LP_LAPTOP" "$LP_LAPTOP" "$src" "$cap_fans"
+  printf '"last_off":%s,"refused":%s,"lock":%s,"log":%s,' "$last_off" "$refused_json" "$lock_json" "$(j_str "$LOG")"
+  printf '"thresholds":{"values":{%s},"notes":[%s]},' "$thresholds" "$notes"
+  printf '"fans":{"control":"%s","detail":%s,"write_path":%s,"held":%s,"at":%s,"fans":[%s]},' \
+    "$fan_control" "$fan_detail" "$write_path" "$held" "$fans_at" "$fans_json"
+  printf '"history":{"enabled":%s,"path":%s,"oldest":%s,"newest":%s,"bytes":%s}}\n' \
+    "$hist_enabled" "$(j_str "$STATE_DIR/history.jsonl")" "$(j_instant "${oldest#x}")" "$(j_instant "${newest#x}")" "$bytes"
+  [ "$installed" = true ] || return 2
+  return 0
+}
+
+# ------------------------------------------------------------------------------------------------------- history
+
+# D to seconds: 90m, 24h, 7d; 1 minute to 30 days. Prints nothing for anything else.
+span_seconds() {
+  local n unit
+  case "$1" in
+    *[!0-9mhd]* | '' | [mhd]* | *[mhd]*[mhd]* | *[0-9]) return 0 ;;
+  esac
+  n=${1%?}
+  unit=${1#"$n"}
+  is_uint "$n" && [ "${#n}" -le 6 ] || return 0
+  n=$((10#$n))
+  case "$unit" in m) n=$((n * 60)) ;; h) n=$((n * 3600)) ;; d) n=$((n * 86400)) ;; esac
+  [ "$n" -ge 60 ] && [ "$n" -le 2592000 ] || return 0
+  echo "$n"
+}
+
+# The history files in time order, oldest first, skipping any whose newest line is before FROM.
+history_files() {
+  local from=$1 i=0 f last
+  while [ "$i" -lt 64 ] && [ -f "$STATE_DIR/history.$((i + 1)).jsonl" ]; do i=$((i + 1)); done
+  while [ "$i" -ge 1 ]; do
+    f="$STATE_DIR/history.$i.jsonl"
+    last=$(tail -n 1 "$f" 2>/dev/null | sed -n '1s/^{"t":\([0-9]\{1,12\}\),.*/\1/p')
+    if ! is_uint "$last" || [ "$last" -ge "$from" ]; then printf '%s\n' "$f"; fi
+    i=$((i - 1))
+  done
+  if [ -f "$STATE_DIR/history.jsonl" ]; then printf '%s\n' "$STATE_DIR/history.jsonl"; fi
+}
+
+# The reader: every history line in, validated field by field (a line that fails is counted as malformed and skipped),
+# then either the lidguard-history/1 document or, for the summary, "L text" lines and "E time text" event lines.
+# shellcheck disable=SC2016
+HISTORY_AWK='
+function raw(s, k,   i, r, j, c) {
+  i = index(s, "\"" k "\":"); if (!i) return "\001"
+  r = substr(s, i + length(k) + 3)
+  c = substr(r, 1, 1)
+  if (c == "\"") {
+    for (j = 2; j <= length(r); j++) { c = substr(r, j, 1); if (c == "\\") { j++; continue } if (c == "\"") return substr(r, 1, j) }
+    return "\001"
+  }
+  if (c == "[") { j = index(r, "]"); return j ? substr(r, 1, j) : "\001" }
+  if (match(r, /^[^,}]*/)) return substr(r, 1, RLENGTH)
+  return "\001"
+}
+function isnum(v) { return v ~ /^[0-9]{1,3}(\.[0-9]{1,2})?$/ }
+function isint(v) { return v ~ /^[0-9]{1,12}$/ }
+function oneof(v, set) { return index(" " set " ", " " v " ") > 0 }
+function stat_add(name, v) { if (!(name in sn)) { smin[name] = v; smax[name] = v } ; if (v < smin[name]) smin[name] = v; if (v > smax[name]) smax[name] = v; ssum[name] += v; sn[name]++ }
+function stat_json(name) { if (!(name in sn)) return "null"; return sprintf("{\"min\":%s,\"max\":%s,\"mean\":%s,\"n\":%d}", fmt(smin[name]), fmt(smax[name]), fmt(ssum[name] / sn[name]), sn[name]) }
+function fmt(v) { v = sprintf("%.2f", v); sub(/0+$/, "", v); sub(/\.$/, "", v); return v }
+function sample_json(t, n, on, th, bc, ch, pw, lid, sd, fans) {
+  return sprintf("{\"t\":%d,\"n\":%d,\"on\":%s,\"thermal\":%s,\"battery_c\":%s,\"charge_pct\":%s,\"power\":%s,\"lid\":%s,\"sleep_disabled\":%s,\"fan_rpm\":%s}", t, n, on, th, bc, ch, pw, lid, sd, fans)
+}
+function emit(s) { if (mode == "json") { printf "%s%s", (nsamples ? "," : ""), s } ; nsamples++ }
+function flush(   fans, i) {
+  if (!bn) return
+  fans = "null"
+  if (bfn > 0) { fans = "["; for (i = 1; i <= bfn; i++) fans = fans (i > 1 ? "," : "") (bf[i] == "" ? "null" : bf[i]); fans = fans "]" }
+  emit(sample_json(bt, bn, bon, (brank ? "\"" lvl[brank] "\"" : "null"), (bbc == "" ? "null" : fmt(bbc)), (bch == "" ? "null" : bch), bpw, blid, bsd, fans))
+  bn = 0
+}
+BEGIN {
+  lvl[1] = "Nominal"; lvl[2] = "Moderate"; lvl[3] = "Heavy"; lvl[4] = "Trapping"; lvl[5] = "Sleeping"
+  rank["\"Nominal\""] = 1; rank["\"Moderate\""] = 2; rank["\"Heavy\""] = 3; rank["\"Trapping\""] = 4; rank["\"Sleeping\""] = 5
+  if (mode == "json") {
+    printf "{\"schema\":\"lidguard-history/1\",\"version\":\"%s\",\"generated_at\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"since_s\":%d,\"step_s\":%d,\"interval_s\":%d,", version, gen, from_iso, to_iso, since, step, interval
+    printf "\"units\":{\"t\":\"s since 1970-01-01T00:00:00Z\",\"battery_c\":\"C\",\"charge_pct\":\"%%\",\"fan_rpm\":\"rpm\"},\"samples\":["
+  }
+}
+{
+  if ($0 !~ /^\{"t":[0-9]+,"kind":"[a-z]+"/ || $0 !~ /\}$/) { malformed++; next }
+  t = raw($0, "t"); kind = raw($0, "kind")
+  if (!isint(t)) { malformed++; next }
+  t += 0
+  if (t < from || t > to) next
+  if (kind == "\"pass\"") {
+    on = raw($0, "on"); th = raw($0, "thermal"); bc = raw($0, "battery_c"); ch = raw($0, "charge_pct")
+    pw = raw($0, "power"); lid = raw($0, "lid"); sd = raw($0, "sleep_disabled"); fans = raw($0, "fan_rpm")
+    if (!oneof(on, "true false") || !(th == "null" || th in rank) || !(bc == "null" || isnum(bc)) || !(ch == "null" || (isint(ch) && ch + 0 <= 100)) || !oneof(pw, "null \"mains\" \"battery\"") || !oneof(lid, "null \"open\" \"closed\"") || !oneof(sd, "null true false") || !(fans == "null" || fans ~ /^\[((null|[0-9]{1,6})(,(null|[0-9]{1,6})){0,7})?\]$/)) { malformed++; next }
+    passes++
+    if (on == "true") on_passes++
+    if (th == "null") thc["unread"]++; else thc[lvl[rank[th]]]++
+    if (bc != "null") stat_add("bc", bc + 0)
+    if (ch != "null") stat_add("ch", ch + 0)
+    nf = 0
+    if (fans != "null") { f = substr(fans, 2, length(fans) - 2); nf = (f == "" ? 0 : split(f, fv, ",")); for (i = 1; i <= nf; i++) { if (fv[i] != "null") stat_add("f" i, fv[i] + 0) } if (nf > maxfans) maxfans = nf }
+    if (mode == "text") {
+      # kept until the end, when the graphs are scaled to the time the passes cover
+      np++; pt[np] = t; pbc[np] = bc; pch[np] = ch; pth[np] = (th == "null" ? 0 : rank[th]); pon[np] = (on == "true"); pnf[np] = nf
+      for (i = 1; i <= nf; i++) pf[np, i] = fv[i]
+      next
+    }
+    if (step == 0) {
+      emit(sample_json(t, 1, on, th, (bc == "null" ? "null" : fmt(bc + 0)), ch, pw, lid, sd, fans))
+      next
+    }
+    key = int(t / step) * step
+    if (bn && key != bt) flush()
+    if (!bn) { bt = key; bon = "false"; brank = 0; bbc = ""; bch = ""; bsd = "null"; bfn = 0; delete bf }
+    bn++
+    if (on == "true") bon = "true"
+    if (th != "null" && rank[th] > brank) brank = rank[th]
+    if (bc != "null" && (bbc == "" || bc + 0 > bbc)) bbc = bc + 0
+    if (ch != "null" && (bch == "" || ch + 0 < bch)) bch = ch + 0
+    bpw = pw; blid = lid
+    if (sd == "true") bsd = "true"; else if (sd == "false" && bsd == "null") bsd = "false"
+    for (i = 1; i <= nf; i++) { if (i > bfn) { bfn = i; bf[i] = "" } if (fv[i] != "null" && (bf[i] == "" || fv[i] + 0 > bf[i])) bf[i] = fv[i] + 0 }
+    next
+  }
+  ev = ""
+  if (kind == "\"on\"") {
+    m = raw($0, "mode"); u = raw($0, "until")
+    if (oneof(m, "\"timed\" \"indefinite\"") && (u == "null" || isint(u))) ev = sprintf("{\"t\":%d,\"kind\":\"on\",\"mode\":%s,\"until\":%s}", t, m, u)
+    txt = "on, " (m == "\"timed\"" ? "with a timer" : "until switched off")
+  } else if (kind == "\"off\"") {
+    r = raw($0, "reason"); tr = raw($0, "trip"); d = raw($0, "detail")
+    if (oneof(r, "\"thermal-critical\" \"battery-hot\" \"battery-low\" \"thermal-heavy\" \"battery-warm\" \"lid-warming\" \"unread\" \"timer\" \"asked\" \"external\" \"restart\" \"corrupt\" \"uninstall\"") && oneof(tr, "true false") && d ~ /^".*"$/) {
+      ev = sprintf("{\"t\":%d,\"kind\":\"off\",\"reason\":%s,\"trip\":%s,\"detail\":%s}", t, r, tr, d)
+      offs++; if (tr == "true") trips++
+    }
+    txt = (tr == "true" ? "TRIP " : "off ") substr(r, 2, length(r) - 2) ": " substr(d, 2, length(d) - 2)
+  } else if (kind == "\"refused\"") {
+    r = raw($0, "reason"); d = raw($0, "detail")
+    if (oneof(r, "\"unread\" \"thermal-critical\" \"thermal-heavy\" \"battery-warm\" \"battery-low\" \"too-long\" \"boot-unreadable\"") && d ~ /^".*"$/) ev = sprintf("{\"t\":%d,\"kind\":\"refused\",\"reason\":%s,\"detail\":%s}", t, r, d)
+    txt = "refused to switch on: " substr(d, 2, length(d) - 2)
+  } else if (kind == "\"reset\"") {
+    ev = sprintf("{\"t\":%d,\"kind\":\"reset\"}", t)
+    txt = "reset: sleep was disabled with lidguard off; enabled again"
+  } else if (kind == "\"fan\"") {
+    m = raw($0, "mode")
+    if (m == "\"manual\"") {
+      rp = raw($0, "rpm"); u = raw($0, "until")
+      if (isint(rp) && rp + 0 <= 20000 && isint(u)) ev = sprintf("{\"t\":%d,\"kind\":\"fan\",\"mode\":\"manual\",\"rpm\":%d,\"until\":%d}", t, rp, u)
+      txt = "fans held at " rp " rpm"
+    } else if (m == "\"auto\"") {
+      r = raw($0, "reason"); ok = raw($0, "ok")
+      if (oneof(r, "\"asked\" \"expired\" \"off\" \"heat\" \"unread\" \"boot\" \"uninstall\" \"outside\" \"disabled\"") && oneof(ok, "true false")) ev = sprintf("{\"t\":%d,\"kind\":\"fan\",\"mode\":\"auto\",\"reason\":%s,\"ok\":%s}", t, r, ok)
+      txt = "fans back to automatic (" substr(r, 2, length(r) - 2) ")" (ok == "false" ? ", FAILED" : "")
+    }
+  }
+  if (ev == "") { malformed++; next }
+  events[++nev] = ev
+  etxt[nev] = t " " txt
+}
+END {
+  if (mode == "text") {
+    if (np) {
+      lo = pt[1]; hi = pt[1]; for (p = 2; p <= np; p++) { if (pt[p] < lo) lo = pt[p]; if (pt[p] > hi) hi = pt[p] }
+      for (p = 1; p <= np; p++) {
+        col = (hi > lo ? int((pt[p] - lo) * cols / (hi - lo + 1)) : 0); if (col >= cols) col = cols - 1
+        if (pbc[p] != "null" && (!(col in cbc) || pbc[p] + 0 > cbc[col])) cbc[col] = pbc[p] + 0
+        if (pch[p] != "null" && (!(col in cch) || pch[p] + 0 < cch[col])) cch[col] = pch[p] + 0
+        if (pth[p] > cth[col]) cth[col] = pth[p]
+        if (!(col in cseen)) cseen[col] = 1
+        if (pon[p]) con[col] = 1
+        for (i = 1; i <= pnf[p]; i++) if (pf[p, i] != "null" && (!((col, i) in cf) || pf[p, i] + 0 > cf[col, i])) cf[col, i] = pf[p, i] + 0
+      }
+    }
+    if (!passes) {
+      printf "L no readings recorded in this range (the guard records them every pass with HISTORY=1, from lidguard 0.2)\n"
+    } else {
+      printf "L %d passes, %d of them on; %d switch-off%s, %d by a safety rule%s\n", passes, on_passes, offs, (offs == 1 ? "" : "s"), trips, (malformed ? "; " malformed " malformed line" (malformed == 1 ? "" : "s") " skipped" : "")
+      printf "R %d %d\n", lo, hi
+      total = thc["Nominal"] + thc["Moderate"] + thc["Heavy"] + thc["Trapping"] + thc["Sleeping"] + thc["unread"]
+      split("Nominal Moderate Heavy Trapping Sleeping unread", tk, " ")
+      out = ""; for (i = 1; i <= 6; i++) if (thc[tk[i]] > 0) out = out (out ? ", " : "") tk[i] " " int(thc[tk[i]] * 100 / total + 0.5) "%"
+      printf "L %-9s %s\n", "thermal", out
+      line = ""; for (c = 0; c < cols; c++) line = line (c in cth ? thg[cth[c]] : " ")
+      printf "L %-9s %s  _ Nominal, - Moderate, = Heavy, # Trapping\n", "", line
+      if ("bc" in sn) { printf "L %-9s %s to %s C, mean %s C\n", "battery", fmt(smin["bc"]), fmt(smax["bc"]), fmt(ssum["bc"] / sn["bc"]); printf "L %-9s %s\n", "", spark("bc") }
+      if ("ch" in sn) { printf "L %-9s %s to %s%%, mean %s%%\n", "charge", fmt(smin["ch"]), fmt(smax["ch"]), fmt(ssum["ch"] / sn["ch"]); printf "L %-9s %s\n", "", spark("ch") }
+      for (i = 1; i <= maxfans; i++) if (("f" i) in sn) { printf "L %-9s %s to %s rpm, mean %s rpm\n", "fan " (i - 1), fmt(smin["f" i]), fmt(smax["f" i]), fmt(ssum["f" i] / sn["f" i]); printf "L %-9s %s\n", "", spark("f" i) }
+      line = ""; for (c = 0; c < cols; c++) line = line (c in con ? "#" : (c in cseen ? "." : " "))
+      printf "L %-9s %s  # on, . off\n", "on", line
+    }
+    if (nev) { printf "L \n"; printf "L events\n" }
+    for (i = 1; i <= nev; i++) printf "E %s\n", etxt[i]
+    exit
+  }
+  if (step) flush()
+  printf "],\"events\":["
+  for (i = 1; i <= nev; i++) printf "%s%s", (i > 1 ? "," : ""), events[i]
+  printf "],\"summary\":{\"passes\":%d,\"malformed\":%d,\"battery_c\":%s,\"charge_pct\":%s,\"fan_rpm\":[", passes, malformed, stat_json("bc"), stat_json("ch")
+  for (i = 1; i <= maxfans; i++) printf "%s%s", (i > 1 ? "," : ""), stat_json("f" i)
+  printf "],\"thermal\":{\"Nominal\":%d,\"Moderate\":%d,\"Heavy\":%d,\"Trapping\":%d,\"Sleeping\":%d,\"unread\":%d},", thc["Nominal"], thc["Moderate"], thc["Heavy"], thc["Trapping"], thc["Sleeping"], thc["unread"]
+  printf "\"on_passes\":%d,\"trips\":%d,\"offs\":%d}}\n", on_passes, trips, offs
+}
+function spark(name,   c, v, lo, hi, out, k) {
+  lo = smin[name]; hi = smax[name]; out = ""
+  for (c = 0; c < cols; c++) {
+    if (name == "bc") { if (!(c in cbc)) { out = out " "; continue } v = cbc[c] }
+    else if (name == "ch") { if (!(c in cch)) { out = out " "; continue } v = cch[c] }
+    else { k = substr(name, 2) + 0; if (!((c, k) in cf)) { out = out " "; continue } v = cf[c, k] }
+    out = out bars[(hi > lo ? int((v - lo) * 7 / (hi - lo) + 0.5) : 0) + 1]
+  }
+  return out
+}
+'
+
+do_history() {
+  local json=0 since=86400 step=0 opt span t from files interval f line tmp
+  while [ $# -gt 0 ]; do
+    opt=$1
+    shift
+    case "$opt" in
+      --json) json=1 ;;
+      --since)
+        [ $# -ge 1 ] || usage
+        span=$(span_seconds "$1")
+        [ -n "$span" ] || { echo "lidguard: '$1' is not a span; use 90m, 24h or 7d (up to 30d)" >&2; exit 64; }
+        since=$span
+        shift
+        ;;
+      --step)
+        [ $# -ge 1 ] || usage
+        case "$1" in raw) step=0 ;; 1m) step=60 ;; 5m) step=300 ;; 15m) step=900 ;; 1h) step=3600 ;; *) echo "lidguard: '$1' is not a step; use raw, 1m, 5m, 15m or 1h" >&2; exit 64 ;; esac
+        shift
+        ;;
+      *) usage ;;
+    esac
+  done
+  t=$(now)
+  from=$((t - since))
+  interval=$(spec_value INTERVAL_SECONDS 30)
+  files=$(history_files "$from")
+  tmp=$(mktemp "${TMPDIR:-/tmp}/lidguard.history.XXXXXX")
+  if [ "$json" = 1 ]; then
+    {
+      while IFS= read -r f; do
+        if [ -n "$f" ]; then cat "$f" 2>/dev/null || true; fi
+      done <<<"$files"
+    } | awk -v mode=json -v from="$from" -v to="$t" -v since="$since" -v step="$step" -v interval="$interval" \
+      -v version="$LIDGUARD_VERSION" -v gen="$(iso "$t")" -v from_iso="$(iso "$from")" -v to_iso="$(iso "$t")" -v cols=48 "$HISTORY_AWK"
+    rm -f "$tmp"
+    return 0
+  fi
+  {
+    while IFS= read -r f; do
+      if [ -n "$f" ]; then cat "$f" 2>/dev/null || true; fi
+    done <<<"$files"
+  } | awk -v mode=text -v from="$from" -v to="$t" -v cols=48 \
+    'BEGIN { bars[1] = "▁"; bars[2] = "▂"; bars[3] = "▃"; bars[4] = "▄"; bars[5] = "▅"; bars[6] = "▆"; bars[7] = "▇"; bars[8] = "█"
+             thg[1] = "_"; thg[2] = "-"; thg[3] = "="; thg[4] = "#"; thg[5] = "#" }'"$HISTORY_AWK" >"$tmp"
+  echo "lidguard history: $(date -r "$from" '+%Y-%m-%d %H:%M') to $(date -r "$t" '+%Y-%m-%d %H:%M') (the last $(span_words "$since"))"
+  while IFS= read -r line; do
+    case "$line" in
+      'L '*) printf '%s\n' "${line#L }" ;;
+      'R '*)
+        line=${line#R }
+        printf 'graphs from %s to %s, one column per %s, each the worst of its passes\n\n' \
+          "$(date -r "${line%% *}" '+%m-%d %H:%M')" "$(date -r "${line#* }" '+%m-%d %H:%M')" \
+          "$(span_words $(((${line#* } - ${line%% *}) / 48 + 1)) s)"
+        ;;
+      'E '*)
+        line=${line#E }
+        printf '  %s  %s\n' "$(date -r "${line%% *}" '+%m-%d %H:%M')" "${line#* }"
+        ;;
+    esac
+  done <"$tmp"
+  rm -f "$tmp"
+}
+
+# span_words SECONDS [s]: 7 d, 24 h, 90 min (with "s", short spans in seconds).
+span_words() {
+  local s=$1
+  if [ "${2:-}" = s ] && [ "$s" -lt 120 ]; then echo "$s s"
+  elif [ "$s" -ge 172800 ] && [ $((s % 86400)) = 0 ]; then echo "$((s / 86400)) d"
+  elif [ "$s" -ge 3600 ] && [ $((s % 3600)) = 0 ]; then echo "$((s / 3600)) h"
+  else echo "$(((s + 30) / 60)) min"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------- fans
+
+do_fan() {
+  local arg=${1:-} idx actual lo hi target mode hold_rpm hold_until
+  if [ -n "$arg" ]; then
+    case "$arg" in
+      auto) ;;
+      *[!0-9]*) echo "lidguard: '$arg' is not a speed; use a whole number of RPM, or auto" >&2; exit 64 ;;
+      *) [ "${#arg}" -le 5 ] || { echo "lidguard: '$arg' is not a speed; use a whole number of RPM, or auto" >&2; exit 64; } ;;
+    esac
+    [ -x "$GUARD" ] || die "the guard is not installed; run: lidguard install"
+    guard_root fan "$arg"
+    return $?
+  fi
+  cli_read_fans
+  case "$F_STATE" in
+    no-helper) echo "fans: not available ($F_WHY)"; return 0 ;;
+    unreadable) echo "fans: unreadable ($F_WHY)"; return 0 ;;
+  esac
+  if [ "$F_COUNT" = 0 ]; then echo "fans: this Mac reports none"; return 0; fi
+  hold_rpm=$(kv "$STATE_DIR/fan" rpm)
+  hold_until=$(kv "$STATE_DIR/fan" until)
+  while read -r idx actual lo hi target mode; do
+    is_uint "$idx" || continue
+    printf 'fan %s: %s rpm (range %s to %s, target %s), %s\n' "$idx" "$actual" "$lo" "$hi" "$target" "$mode"
+  done <<<"$F_LINES"
+  if is_uint "$hold_rpm" && is_uint "$hold_until"; then
+    echo "held by lidguard at $hold_rpm rpm until $(date -r "$hold_until" '+%H:%M'), then automatic"
+  elif printf '%s\n' "$F_LINES" | grep -q ' manual$'; then
+    echo "manual, but not lidguard's doing (another fan tool holds them); lidguard leaves them alone"
+  fi
+  case "$F_PATH" in
+    apple-silicon | intel-md | intel-fs)
+      if [ "$(spec_value FAN_CONTROL 0)" = 1 ]; then
+        echo "control: on (lidguard fan RPM holds them for $(spec_value FAN_HOLD_MINUTES 30) min; lidguard fan auto gives them back)"
+      else
+        echo "control: off (set FAN_CONTROL=1 in $CONF to allow lidguard fan RPM; read the README's fan section first)"
+      fi
+      ;;
+    *) echo "control: unsupported on this Mac (its SMC lacks the keys a fan write needs)" ;;
+  esac
 }
 
 case "${1:-status}" in
@@ -434,7 +1123,15 @@ case "${1:-status}" in
   uninstall) do_uninstall ;;
   on) [ $# -le 2 ] || usage; do_on "${2:-}" ;;
   off) do_off ;;
-  status) do_status ;;
+  status)
+    case "$#:${2:-}" in
+      0: | 1:) do_status ;;
+      2:--json) status_json || exit $? ;;
+      *) usage ;;
+    esac
+    ;;
+  history) shift; do_history "$@" ;;
+  fan) [ $# -le 2 ] || usage; do_fan "${2:-}" ;;
   kick) [ $# -eq 1 ] || usage; do_kick ;;
   passwordless) [ $# -eq 2 ] || usage; do_passwordless "$2" ;;
   version | --version) echo "lidguard $LIDGUARD_VERSION" ;;

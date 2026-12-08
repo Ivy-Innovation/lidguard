@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake notifyutil: `-g com.apple.system.thermalpressurelevel` answers with the level in $FAKE_DIR/notify-level (absent
+# file: the command fails).
+set -u
+d=${FAKE_DIR:?FAKE_DIR is not set}
+[ "$*" = "-g com.apple.system.thermalpressurelevel" ] || exit 64
+[ -f "$d/notify-level" ] || exit 1
+echo "com.apple.system.thermalpressurelevel $(cat "$d/notify-level")"

@@ -181,7 +181,7 @@
             "t": { "$ref": "#/$defs/epoch" },
             "kind": { "const": "fan" },
             "mode": { "const": "auto" },
-            "reason": { "enum": ["asked", "expired", "off", "heat", "unread", "boot", "uninstall", "outside"] },
+            "reason": { "enum": ["asked", "expired", "off", "heat", "unread", "boot", "uninstall", "outside", "disabled"] },
             "ok": { "type": "boolean", "description": "false: the SMC did not take it; the guard tries again next pass." }
           }
         }

@@ -78,6 +78,41 @@ run_job() {
   [ "$status" -eq 0 ]
   grep -q "^sudo install -m 755 -o root -g wheel .*libexec/lidguard-guard $LIDGUARD_GUARD$" "$FAKE_DIR/sudo-calls"
   grep -q "^sudo install -m 644 -o root -g wheel .* $LIDGUARD_PLIST$" "$FAKE_DIR/sudo-calls"
+  # the fan helper goes beside the guard, root-owned, since the guard runs it as root
+  grep -q "^sudo install -m 755 -o root -g wheel .*lidguard-smc $LIDGUARD_SMC$" "$FAKE_DIR/sudo-calls"
+}
+
+@test "install copies the fan helper beside the guard; without a built helper it says so and carries on" {
+  rm -f "$LIDGUARD_SMC"
+  run "$CLI" install
+  [ "$status" -eq 0 ]
+  cmp "$FAKES/lidguard-smc" "$LIDGUARD_SMC"
+  [ "$(stat -f %Lp "$LIDGUARD_SMC")" = 755 ]
+  rm -f "$LIDGUARD_SMC"
+  export LIDGUARD_SOURCE_SMC="$SB/nowhere"
+  export LIDGUARD_SOURCE_GUARD="$GUARD"
+  # a checkout copy without the build: copy the CLI where ../libexec has the guard but no helper
+  mkdir -p "$SB/co/bin" "$SB/co/libexec" "$SB/co/launchd"
+  cp "$CLI" "$SB/co/bin/lidguard"
+  cp "$GUARD" "$SB/co/libexec/lidguard-guard"
+  cp "$REPO"/launchd/*.plist "$SB/co/launchd/"
+  run "$SB/co/bin/lidguard" install
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the fan helper is not built (run make first)"* ]]
+  [ ! -e "$LIDGUARD_SMC" ]
+}
+
+@test "install over a helper already in place (make install's layout) sets owner and mode instead of copying onto itself" {
+  export LIDGUARD_OWNER=root LIDGUARD_GROUP=wheel
+  export LIDGUARD_SUDO="$BATS_TEST_TMPDIR/recording-sudo"
+  printf '#!/bin/bash\necho "sudo $*" >>"$FAKE_DIR/sudo-calls"\nexit 0\n' >"$LIDGUARD_SUDO"
+  chmod +x "$LIDGUARD_SUDO"
+  export LIDGUARD_SOURCE_SMC="$LIDGUARD_SMC"
+  run "$CLI" install
+  [ "$status" -eq 0 ]
+  grep -q "^sudo chown root:wheel $LIDGUARD_SMC$" "$FAKE_DIR/sudo-calls"
+  run grep -q "^sudo install -m 755 .* $LIDGUARD_SMC$" "$FAKE_DIR/sudo-calls"
+  [ "$status" -ne 0 ]
 }
 
 @test "install refuses a guard path under a directory others can write" {

@@ -1,0 +1,3 @@
+{"schema":"lidguard-smc/1","arch":"x86_64","count":1,"control":"intel-md","fans":[
+{"index":0,"actual_rpm":2160,"min_rpm":2160,"max_rpm":6156,"target_rpm":2160,"mode":"auto","mode_raw":0}
+]}

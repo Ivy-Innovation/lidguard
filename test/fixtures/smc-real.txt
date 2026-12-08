@@ -1,0 +1,4 @@
+{"schema":"lidguard-smc/1","arch":"arm64","count":2,"control":"apple-silicon","fans":[
+{"index":0,"actual_rpm":4461,"min_rpm":1499,"max_rpm":5348,"target_rpm":4500,"mode":"manual","mode_raw":1},
+{"index":1,"actual_rpm":4433,"min_rpm":1499,"max_rpm":5776,"target_rpm":4500,"mode":"manual","mode_raw":1}
+]}
