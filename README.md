@@ -30,17 +30,27 @@ lidguard needs macOS and an account with admin rights. Installing the guard asks
 ### Homebrew
 
 ```sh
-brew tap ORG/lidguard https://github.com/ORG/lidguard
+brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
 brew install lidguard
 sudo lidguard install
 ```
 
+The repository is its own tap: the formula is `Formula/lidguard.rb` and the menu-bar app's cask is `Casks/lidguard-app.rb`. The formula installs the release tarball, whose fan helper is a universal binary signed with a Developer ID and notarised by Apple.
+
 `sudo lidguard install` (or `sudo lidguard install --passwordless`) copies the guard to `/usr/local/libexec/lidguard-guard` and the fan helper to `/usr/local/libexec/lidguard-smc` (both root-owned) and loads two LaunchDaemons. The guard runs from that copy, never from the Homebrew prefix, because a root job must not run a file your user account could change.
+
+### The menu-bar app
+
+```sh
+brew install --cask lidguard-app      # also installs the lidguard formula
+```
+
+`lidguard.app` puts lidguard in the menu bar: what closing the lid would do now, the guard's latest readings, the last hour of them, the fans, and switching on for 1 h, 2 h, 8 h or until you switch it off. It is a thin client of the `lidguard` command and decides nothing itself; if the app quits or is deleted, the guard keeps working as before. Its first run offers to install the guard. It needs macOS 14 or later, is signed with a Developer ID and notarised, and the release also has it as a zip and a disk image. `brew uninstall --cask lidguard-app` quits the app, removes its login item and runs `lidguard uninstall` (which switches lid-closed running off and removes the guard); `brew uninstall --zap --cask lidguard-app` also removes its preferences. See [app/README.md](app/README.md) for building it.
 
 ### From a checkout
 
 ```sh
-git clone https://github.com/ORG/lidguard.git
+git clone https://github.com/Ivy-Innovation/lidguard.git
 cd lidguard
 make                         # builds the fan helper as you
 sudo make install            # PREFIX=/usr/local by default
@@ -276,7 +286,7 @@ sudo rm /Library/LaunchDaemons/io.ivy.lidguard.reset.plist
 
 `caffeinate` holds a power assertion that stops idle sleep while it runs. On a MacBook, closing the lid still sleeps the Mac unless it is in clamshell mode (mains power and an external display), because the lid close is not idle sleep. lidguard uses `pmset disablesleep 1`, which keeps the Mac running with the lid closed on any power source.
 
-Amphetamine and similar menu-bar apps manage power assertions with a graphical interface, schedules and triggers. lidguard is a small command-line tool with no app and no menu bar. What it adds is the root guard: it watches heat, charge, a warming closed lid and its own sensors, switches lid-closed running off when any of them goes wrong or its timer ends, and resets the setting at every boot.
+Amphetamine and similar menu-bar apps manage power assertions with a graphical interface, schedules and triggers. lidguard is a small command-line tool; its menu-bar app only drives that tool. What it adds is the root guard: it watches heat, charge, a warming closed lid and its own sensors, switches lid-closed running off when any of them goes wrong or its timer ends, and resets the setting at every boot.
 
 Use `caffeinate` when the lid stays open or you have a clamshell set-up. Use lidguard when you want the lid closed and want something watching while it is.
 

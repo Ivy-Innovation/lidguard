@@ -2,9 +2,9 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-08)
 
-Thermal history, a JSON contract for programs that drive lidguard, and opt-in fan control.
+Thermal history, a JSON contract for programs that drive lidguard, opt-in fan control, and a menu-bar app.
 
 ### Added
 
@@ -17,6 +17,8 @@ Thermal history, a JSON contract for programs that drive lidguard, and opt-in fa
 - `lidguard fan` (read), `lidguard fan RPM` and `lidguard fan auto`, through the new guard subcommand `fan auto|RPM`. Off unless `FAN_CONTROL=1`. A hold sets every fan, clamped to its own range, for `FAN_HOLD_MINUTES` (30) unless renewed, and is refused while the Mac is hot. The guard gives every fan back to automatic when the hold ends, at any switch-off, on heat, when fans, thermal pressure or the battery temperature cannot be read, when `FAN_CONTROL` goes back to 0, at the start of its loop (every boot) and on uninstall; a release the SMC does not take stays owed until it does. It never writes a fan it does not hold.
 - The guard subcommand `config-spec` (each key's value, default and range, and the config notes), read by `status --json`.
 - Config keys `HISTORY`, `HISTORY_DAYS`, `HISTORY_MAX_MB`, `HISTORY_POWERMETRICS_OFF`, `FAN_CONTROL`, `FAN_HOLD_MINUTES`.
+- `lidguard.app`, a menu-bar app for macOS 14 and later (universal, signed with a Developer ID and notarised): what closing the lid would do now, the guard's latest readings and their age, the last hour of history, the fans, switching on for 1 h, 2 h, 8 h or until off, and switching off. It runs the CLI and reads `status --json` and `history --json`, and decides nothing itself. `make app` builds it; its unit tests decode documents the 0.2.0 CLI itself printed, as well as the contract's examples.
+- Homebrew: the repository is its own tap, with the `lidguard` formula and the `lidguard-app` cask. The release tarball carries the fan helper prebuilt, signed and notarised; `scripts/release.sh` builds, signs, notarises and packages a release.
 - The smoke test checks, read-only, that the history grew and holds the run's events, that `status --json` reports a healthy guard, that `history --json` has the run's samples, and that the fan helper is root-owned and reads the SMC.
 
 ### Changed

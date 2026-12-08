@@ -11,7 +11,7 @@ make app              # or app/build.sh: unit tests, then a universal release bu
 app/build.sh --render # also draws every menu state into app/build/states
 ```
 
-It needs Xcode 16 or later (Swift 6 toolchain) and builds for macOS 14 and later, arm64 and x86_64. The app lands at `app/build/lidguard.app`. The build signs ad hoc, so it runs on the Mac that built it; Developer ID signing, notarisation and the `lidguard-app` cask are the release step's, with the shipper's certificate.
+It needs Xcode 16 or later (Swift 6 toolchain) and builds for macOS 14 and later, arm64 and x86_64. The app lands at `app/build/lidguard.app`. The build signs ad hoc, so it runs on the Mac that built it; `scripts/release.sh` signs it with a Developer ID, notarises and staples it, and packages it for the `lidguard-app` cask.
 
 ## Layout
 

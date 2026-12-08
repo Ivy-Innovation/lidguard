@@ -26,3 +26,6 @@ jobs:
 
       - name: Test
         run: make test
+
+      - name: App unit tests
+        run: swift test --package-path app/macos

@@ -19,7 +19,7 @@ ARCHS ?= -arch arm64 -arch x86_64
 SMC_CFLAGS = -Wall -Wextra -Werror -O2 -mmacosx-version-min=12.0
 SMC = libexec/lidguard-smc
 
-SHELL_FILES = bin/lidguard libexec/lidguard-guard scripts/smoke-local.sh test/helper.bash $(wildcard test/fakes/*)
+SHELL_FILES = bin/lidguard libexec/lidguard-guard scripts/smoke-local.sh scripts/release.sh app/build.sh test/helper.bash $(wildcard test/fakes/*)
 PLISTS = launchd/io.ivy.lidguard.guard.plist launchd/io.ivy.lidguard.reset.plist
 
 .PHONY: all smc test lint install uninstall check clean

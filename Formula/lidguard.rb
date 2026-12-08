@@ -1,26 +1,26 @@
-# Homebrew formula template for lidguard.
+# Homebrew formula for lidguard. The repository is its own tap.
 #
-# FILL ON RELEASE (both are placeholders today):
-#   1. ORG in homepage and url: the GitHub organisation that publishes lidguard.
-#   2. sha256: run `shasum -a 256` on the release tarball, e.g.
-#        curl -sL https://github.com/ORG/lidguard/archive/refs/tags/v0.2.0.tar.gz | shasum -a 256
+# The url is the release's own tarball (scripts/release.sh writes it to dist/): the CLI source tree plus the fan
+# helper, prebuilt as a universal binary, signed with a Developer ID and notarised. On a release, set url and sha256
+# from dist/SHA256SUMS.
 #
 # Users install with:
-#   brew tap ORG/lidguard https://github.com/ORG/lidguard
+#   brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
 #   brew install lidguard
 #   sudo lidguard install                  (or: sudo lidguard install --passwordless)
+# The menu-bar app is the lidguard-app cask in the same tap.
 class Lidguard < Formula
-  desc "Keep a MacBook running with the lid closed, with a root guard that switches it off"
-  homepage "https://github.com/ORG/lidguard"
-  url "https://github.com/ORG/lidguard/archive/refs/tags/v0.2.0.tar.gz"
+  desc "Keep a MacBook running with the lid closed, watched by a root guard"
+  homepage "https://github.com/Ivy-Innovation/lidguard"
+  url "https://github.com/Ivy-Innovation/lidguard/releases/download/v0.2.0/lidguard-0.2.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"
 
   depends_on :macos
 
   def install
-    # The fan helper: one C file, built for this Mac only (ARCHS= empties the universal default).
-    system "make", "smc", "ARCHS="
+    # The fan helper comes prebuilt in the release tarball, signed and notarised; it is installed as shipped, so its
+    # signature stays intact. (`make smc` builds it from src/lidguard-smc.c for a checkout.)
     bin.install "bin/lidguard"
     libexec.install "libexec/lidguard-guard", "libexec/lidguard-smc"
     (share/"lidguard").install "launchd/io.ivy.lidguard.guard.plist",
