@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ORG/lidguard/blob/main/docs/schema/lidguard-history.schema.json",
+  "title": "lidguard-history/1",
+  "description": "What `lidguard history --json [--since D] [--step S]` prints: the guard's readings as a time series, its events, and a summary. See docs/contract.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "generated_at", "from", "to", "since_s", "step_s", "interval_s", "units", "samples", "events", "summary"],
+  "properties": {
+    "schema": { "const": "lidguard-history/1" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$" },
+    "generated_at": { "$ref": "#/$defs/instant" },
+    "from": { "$ref": "#/$defs/instant", "description": "The start of the range asked for (now less since_s)." },
+    "to": { "$ref": "#/$defs/instant", "description": "Now." },
+    "since_s": { "type": "integer", "minimum": 60, "maximum": 2592000 },
+    "step_s": { "enum": [0, 60, 300, 900, 3600], "description": "0: every pass as recorded. Otherwise samples are buckets of this many seconds, aligned to the epoch." },
+    "interval_s": { "type": "integer", "minimum": 10, "maximum": 60, "description": "The guard's interval in force now (passes may have been further apart before a change)." },
+    "units": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "battery_c", "charge_pct", "fan_rpm"],
+      "properties": {
+        "t": { "const": "s since 1970-01-01T00:00:00Z" },
+        "battery_c": { "const": "C" },
+        "charge_pct": { "const": "%" },
+        "fan_rpm": { "const": "rpm" }
+      }
+    },
+    "samples": {
+      "type": "array",
+      "description": "Oldest first. With a step, a bucket holds every pass in [t, t + step_s): thermal is the worst level, battery_c and fan_rpm the highest, charge_pct the lowest, on and sleep_disabled true if any pass had them, power and lid the last pass's.",
+      "items": { "$ref": "#/$defs/sample" }
+    },
+    "events": {
+      "type": "array",
+      "description": "Oldest first, never downsampled.",
+      "items": { "$ref": "#/$defs/event" }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passes", "malformed", "battery_c", "charge_pct", "fan_rpm", "thermal", "on_passes", "trips", "offs"],
+      "description": "Over every pass in the range, before any step.",
+      "properties": {
+        "passes": { "type": "integer", "minimum": 0 },
+        "malformed": { "type": "integer", "minimum": 0, "description": "Lines in range or out that could not be read, skipped." },
+        "battery_c": { "$ref": "#/$defs/stats" },
+        "charge_pct": { "$ref": "#/$defs/stats" },
+        "fan_rpm": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/stats" }, "description": "One entry per fan index." },
+        "thermal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Nominal", "Moderate", "Heavy", "Trapping", "Sleeping", "unread"],
+          "description": "Passes at each level.",
+          "properties": {
+            "Nominal": { "type": "integer", "minimum": 0 },
+            "Moderate": { "type": "integer", "minimum": 0 },
+            "Heavy": { "type": "integer", "minimum": 0 },
+            "Trapping": { "type": "integer", "minimum": 0 },
+            "Sleeping": { "type": "integer", "minimum": 0 },
+            "unread": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "on_passes": { "type": "integer", "minimum": 0 },
+        "trips": { "type": "integer", "minimum": 0, "description": "Switch-offs by a safety rule." },
+        "offs": { "type": "integer", "minimum": 0, "description": "Every switch-off, trips included." }
+      }
+    }
+  },
+  "$defs": {
+    "instant": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "epoch": { "type": "integer", "minimum": 0 },
+    "thermal": { "enum": ["Nominal", "Moderate", "Heavy", "Trapping", "Sleeping", null] },
+    "stats": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max", "mean", "n"],
+          "properties": {
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "mean": { "type": "number" },
+            "n": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "n", "on", "thermal", "battery_c", "charge_pct", "power", "lid", "sleep_disabled", "fan_rpm"],
+      "properties": {
+        "t": { "$ref": "#/$defs/epoch" },
+        "n": { "type": "integer", "minimum": 1, "description": "Passes in this sample (1 without a step)." },
+        "on": { "type": "boolean" },
+        "thermal": { "$ref": "#/$defs/thermal" },
+        "battery_c": { "type": ["number", "null"] },
+        "charge_pct": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "power": { "enum": ["mains", "battery", null] },
+        "lid": { "enum": ["open", "closed", null] },
+        "sleep_disabled": { "type": ["boolean", "null"] },
+        "fan_rpm": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "maxItems": 8, "items": { "type": ["integer", "null"], "minimum": 0 } }
+          ],
+          "description": "Each fan's actual speed by index; null when the fans were not read."
+        }
+      }
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["t", "kind", "mode", "until"],
+          "properties": {
+            "t": { "$ref": "#/$defs/epoch" },
+            "kind": { "const": "on" },
+            "mode": { "enum": ["timed", "indefinite"] },
+            "until": { "oneOf": [{ "$ref": "#/$defs/epoch" }, { "type": "null" }] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["t", "kind", "reason", "trip", "detail"],
+          "properties": {
+            "t": { "$ref": "#/$defs/epoch" },
+            "kind": { "const": "off" },
+            "reason": {
+              "enum": [
+                "thermal-critical", "battery-hot", "battery-low", "thermal-heavy", "battery-warm", "lid-warming", "unread",
+                "timer", "asked", "external", "restart", "corrupt", "uninstall"
+              ]
+            },
+            "trip": { "type": "boolean" },
+            "detail": { "type": "string", "maxLength": 400 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["t", "kind", "reason", "detail"],
+          "properties": {
+            "t": { "$ref": "#/$defs/epoch" },
+            "kind": { "const": "refused" },
+            "reason": { "enum": ["unread", "thermal-critical", "thermal-heavy", "battery-warm", "battery-low", "too-long", "boot-unreadable"] },
+            "detail": { "type": "string", "maxLength": 400 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["t", "kind"],
+          "properties": {
+            "t": { "$ref": "#/$defs/epoch" },
+            "kind": { "const": "reset" }
+          },
+          "description": "Sleep was found disabled with lidguard off, and enabled again."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["t", "kind", "mode", "rpm", "until"],
+          "properties": {
+            "t": { "$ref": "#/$defs/epoch" },
+            "kind": { "const": "fan" },
+            "mode": { "const": "manual" },
+            "rpm": { "type": "integer", "minimum": 0, "maximum": 20000 },
+            "until": { "$ref": "#/$defs/epoch" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["t", "kind", "mode", "reason", "ok"],
+          "properties": {
+            "t": { "$ref": "#/$defs/epoch" },
+            "kind": { "const": "fan" },
+            "mode": { "const": "auto" },
+            "reason": { "enum": ["asked", "expired", "off", "heat", "unread", "boot", "uninstall", "outside"] },
+            "ok": { "type": "boolean", "description": "false: the SMC did not take it; the guard tries again next pass." }
+          }
+        }
+      ]
+    }
+  }
+}
