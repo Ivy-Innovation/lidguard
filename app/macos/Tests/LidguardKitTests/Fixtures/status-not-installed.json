@@ -1,0 +1,42 @@
+{
+  "schema": "lidguard-status/1",
+  "version": "0.2.0",
+  "generated_at": "2026-12-08T10:00:00Z",
+  "os": { "name": "macOS", "version": "15.2", "arch": "x86_64" },
+  "on": false,
+  "mode": null,
+  "since": null,
+  "until": null,
+  "setting": { "sleep_disabled": false },
+  "guard": {
+    "installed": false,
+    "health": "not-installed",
+    "loop": "not-loaded",
+    "pid": null,
+    "reset_job": "not-loaded",
+    "path": "/usr/local/libexec/lidguard-guard",
+    "version": null,
+    "interval_s": 30,
+    "heartbeat": null,
+    "heartbeat_age_s": null,
+    "passwordless": { "on": false, "working": false }
+  },
+  "readings": {
+    "at": null,
+    "age_s": null,
+    "thermal_pressure": { "value": null, "status": "no-data", "source": null },
+    "battery_temperature": { "value": null, "unit": "C", "status": "no-data" },
+    "charge": { "value": null, "unit": "%", "status": "no-data" },
+    "power_source": { "value": null, "status": "no-data" },
+    "lid": { "value": null, "status": "no-data" },
+    "lid_rise": { "value": null, "unit": "C", "over_s": null, "window_s": 600, "status": "no-data" }
+  },
+  "capabilities": { "laptop": false, "lid": false, "battery": false, "battery_temp": false, "thermal_source": null, "fans": null },
+  "last_off": null,
+  "refused": null,
+  "lock": "unknown",
+  "log": "/var/log/lidguard.log",
+  "thresholds": { "values": {}, "notes": [] },
+  "fans": { "control": "no-helper", "detail": "/usr/local/libexec/lidguard-smc is not installed", "write_path": null, "held": null, "at": null, "fans": [] },
+  "history": { "enabled": false, "path": "/var/db/lidguard/history.jsonl", "oldest": null, "newest": null, "bytes": 0 }
+}

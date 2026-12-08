@@ -1,0 +1,60 @@
+{
+  "schema": "lidguard-status/1",
+  "version": "0.2.0",
+  "generated_at": "2026-12-08T10:15:04Z",
+  "os": { "name": "macOS", "version": "26.5.2", "arch": "arm64" },
+  "on": true,
+  "mode": "timed",
+  "since": "2026-12-08T09:00:00Z",
+  "until": "2026-12-08T11:00:00Z",
+  "setting": { "sleep_disabled": true },
+  "guard": {
+    "installed": true,
+    "health": "ok",
+    "loop": "running",
+    "pid": 28837,
+    "reset_job": "loaded",
+    "path": "/usr/local/libexec/lidguard-guard",
+    "version": "0.2.0",
+    "interval_s": 30,
+    "heartbeat": "2026-12-08T10:14:52Z",
+    "heartbeat_age_s": 12,
+    "passwordless": { "on": true, "working": true }
+  },
+  "readings": {
+    "at": "2026-12-08T10:14:52Z",
+    "age_s": 12,
+    "thermal_pressure": { "value": "Nominal", "status": "ok", "source": "powermetrics" },
+    "battery_temperature": { "value": 33.2, "unit": "C", "status": "ok" },
+    "charge": { "value": 76, "unit": "%", "status": "ok" },
+    "power_source": { "value": "battery", "status": "ok" },
+    "lid": { "value": "closed", "status": "ok" },
+    "lid_rise": { "value": 1.4, "unit": "C", "over_s": 360, "window_s": 600, "status": "ok" }
+  },
+  "capabilities": { "laptop": true, "lid": true, "battery": true, "battery_temp": true, "thermal_source": "powermetrics", "fans": 2 },
+  "last_off": { "reason": "timer", "trip": false, "detail": "the timer ran out", "at": "2026-12-08T06:25:31Z" },
+  "refused": null,
+  "lock": "immediate",
+  "log": "/var/log/lidguard.log",
+  "thresholds": {
+    "values": {
+      "INTERVAL_SECONDS": { "value": 30, "default": 30, "min": 10, "max": 60 },
+      "MAX_HOURS": { "value": 12, "default": 12, "min": 1, "max": 24 },
+      "BATTERY_HOT_C": { "value": 45, "default": 45, "min": 35, "max": 50 },
+      "FAN_CONTROL": { "value": 1, "default": 0, "min": 0, "max": 1 }
+    },
+    "notes": []
+  },
+  "fans": {
+    "control": "ready",
+    "detail": null,
+    "write_path": "apple-silicon",
+    "held": { "rpm": 3000, "until": "2026-12-08T10:40:00Z" },
+    "at": "2026-12-08T10:15:04Z",
+    "fans": [
+      { "index": 0, "actual_rpm": 3012, "min_rpm": 1499, "max_rpm": 5348, "target_rpm": 3000, "mode": "manual" },
+      { "index": 1, "actual_rpm": 2994, "min_rpm": 1499, "max_rpm": 5776, "target_rpm": 3000, "mode": "manual" }
+    ]
+  },
+  "history": { "enabled": true, "path": "/var/db/lidguard/history.jsonl", "oldest": "2026-12-01T10:15:22Z", "newest": "2026-12-08T10:14:52Z", "bytes": 4123456 }
+}

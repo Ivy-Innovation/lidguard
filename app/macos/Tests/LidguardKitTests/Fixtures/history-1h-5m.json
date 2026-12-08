@@ -1,0 +1,37 @@
+{
+  "schema": "lidguard-history/1",
+  "version": "0.2.0",
+  "generated_at": "2026-12-08T15:00:00Z",
+  "from": "2026-12-08T14:00:00Z",
+  "to": "2026-12-08T15:00:00Z",
+  "since_s": 3600,
+  "step_s": 300,
+  "interval_s": 30,
+  "units": { "t": "s since 1970-01-01T00:00:00Z", "battery_c": "C", "charge_pct": "%", "fan_rpm": "rpm" },
+  "samples": [
+    { "t": 1796738400, "n": 10, "on": true, "thermal": "Nominal", "battery_c": 38.1, "charge_pct": 74, "power": "battery", "lid": "closed", "sleep_disabled": true, "fan_rpm": [1499, 1499] },
+    { "t": 1796738700, "n": 10, "on": true, "thermal": "Moderate", "battery_c": 41.6, "charge_pct": 72, "power": "battery", "lid": "closed", "sleep_disabled": true, "fan_rpm": [2840, 2810] },
+    { "t": 1796739000, "n": 10, "on": true, "thermal": "Moderate", "battery_c": 45.3, "charge_pct": 71, "power": "battery", "lid": "closed", "sleep_disabled": true, "fan_rpm": [4410, 4380] },
+    { "t": 1796739300, "n": 10, "on": false, "thermal": "Moderate", "battery_c": 44.0, "charge_pct": 71, "power": "battery", "lid": "open", "sleep_disabled": false, "fan_rpm": [3900, 3870] },
+    { "t": 1796739600, "n": 9, "on": false, "thermal": null, "battery_c": null, "charge_pct": 71, "power": "mains", "lid": "open", "sleep_disabled": false, "fan_rpm": null }
+  ],
+  "events": [
+    { "t": 1796738400, "kind": "on", "mode": "timed", "until": 1796745600 },
+    { "t": 1796738520, "kind": "fan", "mode": "manual", "rpm": 4500, "until": 1796740320 },
+    { "t": 1796739122, "kind": "off", "reason": "battery-hot", "trip": true, "detail": "battery at 45.30 C (limit 45 C)" },
+    { "t": 1796739122, "kind": "fan", "mode": "auto", "reason": "off", "ok": true },
+    { "t": 1796739160, "kind": "refused", "reason": "battery-warm", "detail": "the battery is at 45.30 C (warm mark 42 C)" },
+    { "t": 1796739400, "kind": "reset" }
+  ],
+  "summary": {
+    "passes": 49,
+    "malformed": 1,
+    "battery_c": { "min": 37.2, "max": 45.3, "mean": 41.04, "n": 40 },
+    "charge_pct": { "min": 71, "max": 75, "mean": 72.4, "n": 49 },
+    "fan_rpm": [{ "min": 1499, "max": 4410, "mean": 2890.5, "n": 40 }, { "min": 1499, "max": 4380, "mean": 2860.2, "n": 40 }],
+    "thermal": { "Nominal": 10, "Moderate": 30, "Heavy": 0, "Trapping": 0, "Sleeping": 0, "unread": 9 },
+    "on_passes": 30,
+    "trips": 1,
+    "offs": 1
+  }
+}
