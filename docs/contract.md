@@ -19,7 +19,7 @@ Examples that validate against them are in [examples/](examples/), and the test 
 
 ## `lidguard status --json`
 
-Runs as the user, asks for no password and changes nothing. It takes about a tenth of a second (it reads the guard's last pass, `pmset -g`, `launchctl print`, the screen-lock setting, the config and the fans), so polling it every 5 s is fine.
+Runs as the user, asks for no password and changes nothing. It takes about a quarter of a second on an M1 Max (it reads the guard's last pass, `pmset -g`, `launchctl print`, the screen-lock setting, the config and the fans), so polling it every 5 s is fine.
 
 | Exit | Meaning |
 | --- | --- |
@@ -33,7 +33,7 @@ What the fields mean, beyond the schema's own descriptions:
 - **`readings`** are the guard's latest pass, not a fresh read: thermal pressure needs root (`powermetrics`), and the guard reads every interval anyway. `readings.at` and `readings.age_s` say how fresh they are. While lid-closed running is off, the guard still records readings every pass when `HISTORY=1` (the default), with thermal pressure from the system's own pressure notification (`source: "notify"`) instead of `powermetrics`; see "The cost of recording while off" in the README.
 - **`guard.health`**: `ok` when the loop is loaded, running and its last pass is no older than three intervals (90 s by default); `stale` when it is older; `not-running` when launchd has the job but no process; `no-heartbeat` when no pass is recorded yet; `not-installed`. A reader that shows readings should show their age with them and treat `stale` as a fault while on.
 - **`last_off`** survives until the next switch-off replaces it, so a reader keeps its own acknowledgement. `trip` is true for the seven safety rules (`thermal-critical`, `battery-hot`, `battery-low`, `thermal-heavy`, `battery-warm`, `lid-warming`, `unread`), false for `timer`, `asked` (`lidguard off`), `external` (sleep enabled by hand), `restart` (an open-ended mode does not survive a restart) and `corrupt` (an unreadable state file).
-- **`refused`** is the guard's last refusal to switch on. The CLI's own refusal over the screen lock is not in it: that is exit 1 from `lidguard on` with the reason on stderr, and `lock` says what the setting is.
+- **`refused`** is the guard's last refusal to switch on since the last successful one (a successful `on` clears it). The CLI's own refusal over the screen lock is not in it: that is exit 1 from `lidguard on` with the reason on stderr, and `lock` says what the setting is.
 - **`thresholds`** lists every config key with the value in force, its default and its range (the guard's own table), and `notes` lists the lines of `/etc/lidguard.conf` the guard did not take.
 - **`fans`**: see [Fans](#fans).
 - **`history`**: whether recording is on, the file, the oldest and newest record, and the bytes on disk across the rotated files.
@@ -69,7 +69,7 @@ Exit 0 with a document (an empty `samples` when nothing is recorded yet), 64 on 
 
 `fans.control` in status says which of these applies before a reader offers the control: `ready` is the only state in which `lidguard fan RPM` can succeed. `fans.held` is set while lidguard holds the fans, with the instant the hold ends. A fan whose `mode` is `manual` while `held` is null is held by something else (another fan tool); lidguard leaves it alone.
 
-The guard gives every fan back to automatic, and logs and records it, when a hold expires (`FAN_HOLD_MINUTES`, 30 by default, unless renewed by asking again), when lid-closed running switches off for any reason, on heat (as above), when the fans or the thermal pressure cannot be read, when its loop starts (so at every boot), and on `lidguard uninstall`.
+The guard gives every fan back to automatic, and logs and records it, when a hold expires (`FAN_HOLD_MINUTES`, 30 by default, unless renewed by asking again), when lid-closed running switches off for any reason, on heat (as above), when the fans, the thermal pressure or a laptop's battery temperature cannot be read, when `FAN_CONTROL` is set back to 0, when its loop starts (so at every boot), and on `lidguard uninstall`. A release the SMC does not take stays owed, and `held` stays set, until it does. The `fan` events' `reason` says which: `asked`, `expired`, `off`, `heat`, `unread`, `disabled`, `boot`, `uninstall`, or `outside` (the fans read automatic again without lidguard, and the hold was dropped without a write).
 
 ## Files (not part of the contract)
 

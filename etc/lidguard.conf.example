@@ -38,3 +38,23 @@ REQUIRE_IMMEDIATE_LOCK=1
 
 # 1: notify the logged-in user when the guard switches off. 0: log only.
 NOTIFY=1
+
+# 1: record the readings every pass, on or off, to /var/db/lidguard/history.jsonl (lidguard history). 0: record
+# nothing, and take no readings while lid-closed running is off.
+HISTORY=1
+
+# Keep rotated history files this many days (1 to 30) ...
+HISTORY_DAYS=7
+# ... and the whole history within this many MB (1 to 64).
+HISTORY_MAX_MB=8
+
+# 1: while off, read thermal pressure for the history with powermetrics (about a second per pass) instead of the
+# system's pressure notification. 0: the notification.
+HISTORY_POWERMETRICS_OFF=0
+
+# 1: allow `lidguard fan RPM` to hold the fans. 0: lidguard never writes a fan (it still reads them). Read the README's
+# Fans section first.
+FAN_CONTROL=0
+
+# How long `lidguard fan RPM` holds the fans before they go back to automatic, unless asked again, in minutes (1 to 240).
+FAN_HOLD_MINUTES=30

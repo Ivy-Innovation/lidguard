@@ -6,9 +6,13 @@ Keep a MacBook running with the lid closed, only when you ask for it, with a roo
 lidguard on 2h      # keep running with the lid closed for two hours
 lidguard off        # back to normal: closing the lid sleeps the Mac
 lidguard status     # what is on, and what the guard saw last
+lidguard history    # the thermal history: a summary and sparklines of the last 24 h
+lidguard fan        # the fans' speeds; `lidguard fan 3000` holds them (opt-in, see Fans)
 ```
 
 While lid-closed running is on, a small root guard makes a pass every 30 seconds. It reads thermal pressure, the battery's temperature and charge, the power source and the lid, and switches lid-closed running off (with a notification) on heat, a low battery, a closed lid that keeps warming on battery (a bag), sensors it cannot read, or the end of the timer. It also resets the setting at every boot, so a crash or a restart never leaves the Mac unable to sleep.
+
+Every pass, on or off, the guard also records its readings (thermal pressure, battery temperature, charge, power, lid, the sleep setting and each fan's speed) to a history kept for a week, which `lidguard history` summarises and `lidguard history --json` hands to other programs. Programs that drive lidguard (the menu-bar app, a script) read `lidguard status --json` and `lidguard history --json`, whose documents are fixed by the schemas in [docs/contract.md](docs/contract.md).
 
 ## Safety first
 
@@ -31,17 +35,18 @@ brew install lidguard
 sudo lidguard install
 ```
 
-`sudo lidguard install` (or `sudo lidguard install --passwordless`) copies the guard to `/usr/local/libexec/lidguard-guard` (root-owned) and loads two LaunchDaemons. The guard runs from that copy, never from the Homebrew prefix, because a root job must not run a file your user account could change.
+`sudo lidguard install` (or `sudo lidguard install --passwordless`) copies the guard to `/usr/local/libexec/lidguard-guard` and the fan helper to `/usr/local/libexec/lidguard-smc` (both root-owned) and loads two LaunchDaemons. The guard runs from that copy, never from the Homebrew prefix, because a root job must not run a file your user account could change.
 
 ### From a checkout
 
 ```sh
 git clone https://github.com/ORG/lidguard.git
 cd lidguard
+make                         # builds the fan helper as you
 sudo make install            # PREFIX=/usr/local by default
 ```
 
-`make install` copies `lidguard` to `$PREFIX/bin`, the guard to `$PREFIX/libexec`, the plist templates and an example config to `$PREFIX/share/lidguard`, then runs `lidguard install`. It needs root because it writes to `/usr/local`, `/Library/LaunchDaemons` and `/var/db`. `sudo make install PASSWORDLESS=1` runs `lidguard install --passwordless` instead, so the one password for `sudo` is the last one.
+`make install` builds the fan helper if it is not built yet (`make` alone builds it, as your user, which is tidier: run `make` first), copies `lidguard` to `$PREFIX/bin`, the guard and the fan helper `lidguard-smc` to `$PREFIX/libexec`, the plist templates and an example config to `$PREFIX/share/lidguard`, then runs `lidguard install`. The helper is a small C program; building it needs the Xcode Command Line Tools (`xcode-select --install`). It needs root because it writes to `/usr/local`, `/Library/LaunchDaemons` and `/var/db`. `sudo make install PASSWORDLESS=1` runs `lidguard install --passwordless` instead, so the one password for `sudo` is the last one.
 
 Check a fresh install end to end with `scripts/smoke-local.sh` (about four and a half minutes, lid open, on mains). It checks the jobs and files, switches lid-closed running on, waits for the loop's next pass (at most the interval plus 20 s), checks the cadence (at least three passes in 120 s, no gap over the interval plus 15 s), switches off, waits for a timer to run out, checks that a stray `disablesleep 1` is reset by the loop, and always leaves it off. With passwordless on it acts as root only through `sudo -n` guard subcommands, so it never asks for a password; otherwise it asks once.
 
@@ -54,7 +59,13 @@ Check a fresh install end to end with `scripts/smoke-local.sh` (about four and a
 | `lidguard on 2h` | Keeps the Mac running with the lid closed for two hours, then back to normal by itself. Durations: `90m`, `2h`, `1h30m`, from 1 minute up to `MAX_HOURS` (12 by default). |
 | `lidguard on` | The same until `lidguard off` or the next restart. The guard still watches. |
 | `lidguard off` | Back to normal: closing the lid sleeps the Mac. |
-| `lidguard status` | The mode and end time, whether the guard is installed, the interval, passwordless, and its last four log lines. With passwordless on it also shows whether the loop is running and the readings right now. This is the default with no command. |
+| `lidguard status` | The mode and end time, whether the guard is installed, the interval, passwordless, the fans, the history, and its last four log lines. With passwordless on it also shows whether the loop is running and the readings right now. This is the default with no command. |
+| `lidguard status --json` | The same and more as a `lidguard-status/1` document: the mode, the guard's health, its latest readings with their age, the last switch-off and refusal, the thresholds, the fans, the history. Exit 0, or 2 when the guard is not installed. See [docs/contract.md](docs/contract.md). |
+| `lidguard history` | The recorded readings of the last 24 h: passes, switch-offs and trips, the share of time at each thermal level, the range and mean of the battery temperature, the charge and each fan, a sparkline of each, and the events. `--since 7d` (`90m`, `24h`, up to `30d`) changes the range. |
+| `lidguard history --json` | The same as a `lidguard-history/1` document; `--step 1m`, `5m`, `15m` or `1h` folds the passes into buckets. |
+| `lidguard fan` | Each fan's speed, range, target and mode, whether lidguard holds them, and whether fan control is on. Reads only; no password. |
+| `lidguard fan RPM` | Holds every fan at RPM (clamped to each fan's own range) for `FAN_HOLD_MINUTES`, then gives them back. Only with `FAN_CONTROL=1`. See [Fans](#fans). |
+| `lidguard fan auto` | Gives every fan back to the Mac's own control at once. |
 | `lidguard kick` | Runs one guard pass now and prints what it logged. For checks: the loop keeps its own rhythm either way. |
 | `lidguard passwordless on` | Lets your account run the root guard through `sudo -n`, so no command above asks for a password again (asks for it this once). |
 | `lidguard passwordless off` | Removes that; a password is asked again. |
@@ -74,14 +85,15 @@ Defaults!/usr/local/libexec/lidguard-guard env_reset
 you ALL = (root) NOPASSWD: /usr/local/libexec/lidguard-guard
 ```
 
-**This lets your account, and any program running as you, run the lidguard guard as root without a password.** Nothing else: not `pmset`, not a shell, not any other command. Every root action `lidguard` and the smoke test need is one of the guard's own subcommands (`arm`, `disarm`, `kick`, `status`, `check-reset`, `passwordless`, `uninstall`), and the CLI runs them as `sudo -n /usr/local/libexec/lidguard-guard SUBCOMMAND`. It falls back to a password prompt only when passwordless is off, or when `sudo -n` turns out to need a password after all.
+**This lets your account, and any program running as you, run the lidguard guard as root without a password.** Nothing else: not `pmset`, not a shell, not any other command. Every root action `lidguard` and the smoke test need is one of the guard's own subcommands (`arm`, `disarm`, `kick`, `status`, `check-reset`, `passwordless`, `fan`, `uninstall`), and the CLI runs them as `sudo -n /usr/local/libexec/lidguard-guard SUBCOMMAND`. It falls back to a password prompt only when passwordless is off, or when `sudo -n` turns out to need a password after all.
 
 Why that grant is narrow:
 
 - **The guard is root-owned.** `passwordless on` refuses unless the guard file and every directory above it belong to root and are not writable by group or others, so no one without admin rights can change what the rule runs.
-- **It takes only its own subcommands.** Each subcommand takes exactly the arguments it lists (`arm` a whole number of seconds or `indefinite`, `passwordless` `on` or `off`, the others none) and anything else is refused with exit 64 before it acts.
+- **It takes only its own subcommands.** Each subcommand takes exactly the arguments it lists (`arm` a whole number of seconds or `indefinite`, `passwordless` `on` or `off`, `fan` `auto` or a whole number of at most five digits, the others none) and anything else is refused with exit 64 before it acts.
 - **It ignores its test overrides as root.** The `LIDGUARD_*` variables that point the guard at fakes in the test suite are dropped whenever the guard runs as root, and the sudoers rule resets the environment besides, so a caller cannot point the root guard at another `pmset`, state directory or config.
-- **What it can do is what `lidguard` does.** At worst, a program running as you could switch lid-closed running on (the guard's rules and refusals still apply, and the timer is capped by `MAX_HOURS`), switch it off, set `disablesleep 1` for one pass with `check-reset` (the loop undoes it), or uninstall lidguard.
+- **What it can do is what `lidguard` does.** At worst, a program running as you could switch lid-closed running on (the guard's rules and refusals still apply, and the timer is capped by `MAX_HOURS`), switch it off, set `disablesleep 1` for one pass with `check-reset` (the loop undoes it), uninstall lidguard, or, only if you set `FAN_CONTROL=1`, hold the fans at a speed inside their own range for `FAN_HOLD_MINUTES` (never while the Mac is hot, and handed back on heat).
+- **The fan helper is held to the guard's standard.** The guard runs `lidguard-smc` as root only when it is a regular, executable, root-owned file that no one else can write, in a root-owned directory chain closed to others; otherwise it never runs it, not even to read.
 
 The file is written next to its target under a name `sudo` never reads, given mode 0440 and owner root:wheel, checked with `visudo -cf`, and only then renamed into place; a file `visudo` rejects is deleted, so an invalid sudoers file is never left behind. The rule names the user who ran `sudo` (else the user logged in at the console), never root. `lidguard passwordless off` removes the file, and `lidguard uninstall` removes it with everything else.
 
@@ -135,6 +147,54 @@ When the lid closes while lidguard is on, the guard turns the display off at onc
 
 The readings a Mac must give depend on the Mac: thermal pressure, the sleep setting and the power source on every Mac; on a laptop also the battery temperature, the lid, and the charge when on battery. A Mac counts as a laptop once it has shown a battery or a lid, and the guard remembers that, so a laptop whose battery stops answering trips the fail-safe instead of being taken for a desktop.
 
+## Thermal history
+
+Every pass of the guard, whether lid-closed running is on or off, appends one line of JSON to `/var/db/lidguard/history.jsonl`: the time, whether it was on, thermal pressure and where it came from, the battery temperature, the charge, the power source, the lid, the sleep setting and each fan's speed. Events go in the same file: switching on (with the timer), every switch-off with its reason and whether a safety rule tripped, refusals to switch on, a reset of a stray `disablesleep`, and every fan change.
+
+```sh
+lidguard history                         # the last 24 h in words and sparklines
+lidguard history --since 7d              # a week
+lidguard history --json --since 24h --step 5m   # for a chart: 5-minute buckets
+```
+
+`lidguard history` prints the number of passes and how many were on, switch-offs and trips, the share of passes at each thermal level, the lowest, highest and mean battery temperature, charge and fan speeds, one sparkline row for each (scaled to the time the passes cover, each column the worst of its passes), a row showing when it was on, and the events with their times. `--json` prints the `lidguard-history/1` document described in [docs/contract.md](docs/contract.md); with `--step`, each bucket keeps the worst thermal level, the highest temperature and fan speeds and the lowest charge, so a short spike never disappears into an average.
+
+**Writing.** Each line is one write of well under a kilobyte to a file opened for appending, so a reader never meets half a line, and `lidguard history` skips (and counts) any line it cannot read, including a torn last line. The file is rotated when it holds a day, or when it reaches its share of `HISTORY_MAX_MB` (spread over `HISTORY_DAYS` plus one files): it becomes `history.1.jsonl`, and older files move up one number. Rotated files whose newest line is older than `HISTORY_DAYS` are deleted, and then the oldest go until the whole history fits in `HISTORY_MAX_MB`. A line is about 230 bytes, so a week at the default 30 s interval is about 4.5 MB, inside the default cap of 8 MB.
+
+**The cost of recording while off.** While lid-closed running is on, the guard takes these readings anyway. While it is off, recording means reading them every pass too: `pmset -g`, `pmset -g batt`, two `ioreg` queries, the fan helper, and thermal pressure from the system's own pressure notification (`notifyutil -g com.apple.system.thermalpressurelevel`, the level macOS publishes for every process, 0 Nominal to 4 Sleeping) rather than `powermetrics`, which takes a one-second sample as root. Measured on an M1 Max, those reads take about 70 ms of wall time and 55 ms of CPU together; with the guard's own shell work a pass off costs, by estimate, around a tenth of a second of CPU every 30 s, well under 1% of one core. `HISTORY_POWERMETRICS_OFF=1` reads `powermetrics` while off as well (the same source as the switch-off rules, for about a second per pass), and `HISTORY=0` stops recording altogether: no readings are taken while off and nothing is written to the history.
+
+Thermal pressure from the notification is the same scale as from `powermetrics` (both report Apple's pressure level; on an M1 Max both read Nominal at the same moment, and neither has yet been compared above it), but the switch-off rules keep `powermetrics` while on; `source` in the history and in `status --json` says which one a reading came from. The history lives in the state directory, so `lidguard uninstall` removes it.
+
+## Fans
+
+**Fan control is off by default, and you are responsible for what you set.** macOS controls the fans itself and has no public interface for anyone else to. lidguard reaches them the way every fan tool does, through the System Management Controller, with a small helper (`lidguard-smc`). A fan held at a low speed while the Mac works hard lets it run hotter than macOS would allow; a fan held high is loud and wears faster. lidguard limits both (below), but the choice to hold a fan is yours, and the warranty disclaimer in [LICENSE](LICENSE) applies to it as to everything else.
+
+Reading is always on and needs no password: `lidguard fan` shows each fan's speed, its minimum and maximum, the target and whether it is automatic or manual; the history records each fan's speed every pass; `lidguard status --json` reports them.
+
+To control them, set `FAN_CONTROL=1` in `/etc/lidguard.conf`, then:
+
+```sh
+lidguard fan 3500   # hold every fan at 3500 rpm (each clamped to its own range) for 30 minutes
+lidguard fan 3500   # again before then: the 30 minutes start over
+lidguard fan auto   # give every fan back to the Mac now
+```
+
+**How to get back to automatic.** `lidguard fan auto` does it at once. Without it, the guard does it by itself:
+
+- when the hold runs out (`FAN_HOLD_MINUTES`, 30 by default, 1 to 240), unless you asked again;
+- whenever lid-closed running switches off, for any reason (`lidguard off`, a trip, the timer);
+- on heat: thermal pressure Heavy or worse, or the battery at or over `BATTERY_WARM_C`. a hold is also refused while either is the case, so the Mac's own control stays in charge while it is hot;
+- when the fans, the thermal pressure, or a laptop's battery temperature cannot be read;
+- when `FAN_CONTROL` is set back to 0;
+- when the guard's loop starts, so at every boot and after any restart of the job;
+- on `lidguard uninstall`.
+
+If the SMC does not take the release, the guard logs it, notifies once, and tries again every pass until it does; a restart of the Mac also hands the fans back. If the fans read automatic again by themselves (another tool, a wake), lidguard drops its hold without writing anything.
+
+**lidguard never touches fans it does not hold.** A fan another tool holds at a manual speed (Macs Fan Control, for example) shows as `manual` with no lidguard hold, and lidguard writes nothing to it, ever. Do not let two tools hold the fans at once: they would overwrite each other.
+
+**Which Macs.** The helper reads `FNum` (the count) and, per fan, `F<n>Ac`, `F<n>Mn`, `F<n>Mx`, `F<n>Tg` and the mode key `F<n>Md` (or `F<n>md`). Intel Macs store speeds as `fpe2`, Apple silicon as a 32-bit float; the helper handles both. A hold writes the mode key (manual) and the target; where the SMC has an `Ftst` key (earlier Apple silicon firmware) it sets that first, as the open-source fan tools do, and clears it once every fan is automatic again. Where the keys a write needs are missing, `lidguard fan` and `status --json` say "unsupported on this Mac" and a hold is refused. A MacBook Air has no fans and says so. lidguard's own tests write fans only through a fake; the write sequence has not yet been run by lidguard on real hardware, which is one more reason it is off by default. On an M1 Max (MacBookPro18,2, macOS 26.5) the helper reads two fans, 1499 to 5348 and 1499 to 5776 rpm, with `F0Md` and `F1Md` and no `Ftst`; another fan tool was holding them manual through `F<n>Md` at the time, which is the path lidguard's write takes there.
+
 ## Configuration
 
 The guard reads `/etc/lidguard.conf` on every pass, so a change applies within one interval. The file must be a regular file owned by root and not writable by group or others; otherwise it is ignored whole and the defaults run. Each line is `KEY=whole number`; blank lines and `#` comments are fine. The file is parsed, never sourced: anything that is not a known key with a whole number inside its range is ignored, the default stands, and the guard logs one line naming it (once, not every pass). `etc/lidguard.conf.example` (installed to `share/lidguard`) lists every key.
@@ -154,6 +214,12 @@ The guard reads `/etc/lidguard.conf` on every pass, so a change applies within o
 | `INTEL_SPEED_HEAVY_PCT` | 50 | 10 to 99 | Intel fallback: a CPU speed limit at or below this counts as Heavy. |
 | `REQUIRE_IMMEDIATE_LOCK` | 1 | 0 or 1 | 1: `on` refuses unless the screen locks immediately. 0: warn only. |
 | `NOTIFY` | 1 | 0 or 1 | 1: notify the logged-in user on a switch-off. 0: log only. |
+| `HISTORY` | 1 | 0 or 1 | 1: record the readings every pass, on or off. 0: record nothing, and take no readings while off. |
+| `HISTORY_DAYS` | 7 | 1 to 30 | How long rotated history files are kept. |
+| `HISTORY_MAX_MB` | 8 | 1 to 64 | The most the whole history may take on disk. |
+| `HISTORY_POWERMETRICS_OFF` | 0 | 0 or 1 | 1: read thermal pressure with `powermetrics` while off too, about a second per pass, instead of the system's notification. |
+| `FAN_CONTROL` | 0 | 0 or 1 | 1: allow `lidguard fan RPM`. 0: lidguard never writes a fan (it still reads them). |
+| `FAN_HOLD_MINUTES` | 30 | 1 to 240 | How long a `lidguard fan RPM` holds before the fans go back to automatic, unless asked again. |
 
 Example:
 
@@ -168,9 +234,10 @@ sudo chmod 644 /etc/lidguard.conf
 | Path | What |
 | --- | --- |
 | `/usr/local/libexec/lidguard-guard` | The guard, root-owned. |
+| `/usr/local/libexec/lidguard-smc` | The fan helper, root-owned; the guard runs it as root only while it stays that way. |
 | `/Library/LaunchDaemons/io.ivy.lidguard.guard.plist` | Runs the guard's loop from load, kept alive. |
 | `/Library/LaunchDaemons/io.ivy.lidguard.reset.plist` | The independent reset job (see Uninstall). |
-| `/var/db/lidguard/` | The state, the closed-lid temperature samples, a laptop marker, the lock. |
+| `/var/db/lidguard/` | The state, the closed-lid temperature samples, a laptop marker, the lock, the history (`history.jsonl` and its rotated files), the latest pass, the last switch-off and refusal, and a fan hold. |
 | `/var/log/lidguard.log` | The log, rotated at 1 MB into `.1`, `.2` and `.3`. |
 | `/etc/lidguard.conf` | Optional configuration. |
 | `/etc/sudoers.d/lidguard` | Only with passwordless on: lets your account run the guard without a password. |
@@ -181,7 +248,7 @@ sudo chmod 644 /etc/lidguard.conf
 lidguard uninstall
 ```
 
-This switches lid-closed running off, unloads both LaunchDaemons, and removes the guard, both plists, the state directory and the sudoers file. The guard does all of it (`lidguard-guard uninstall`), so with passwordless on it asks for no password; otherwise it asks once. It leaves the log and `/etc/lidguard.conf` (if you made one); delete them by hand if you like. With a checkout, `sudo make uninstall` does the same and removes the files `make install` put under `PREFIX`.
+This switches lid-closed running off, gives the fans back to automatic if lidguard held them, unloads both LaunchDaemons, and removes the guard, the fan helper, both plists, the state directory (with the history) and the sudoers file. The guard does all of it (`lidguard-guard uninstall`), so with passwordless on it asks for no password; otherwise it asks once. It leaves the log and `/etc/lidguard.conf` (if you made one); delete them by hand if you like. With a checkout, `sudo make uninstall` does the same and removes the files `make install` put under `PREFIX`.
 
 **With Homebrew, run `lidguard uninstall` before `brew uninstall lidguard`.** A Homebrew formula has no uninstall hook, so `brew uninstall` cannot switch anything off or remove a LaunchDaemon. lidguard is built so that forgetting is still safe:
 
@@ -202,7 +269,8 @@ sudo rm /Library/LaunchDaemons/io.ivy.lidguard.reset.plist
 - **Desktops** (Mac mini, iMac, Mac Studio, Mac Pro) have no battery or lid. The battery and lid rules are skipped and only the thermal rules, the fail-safe and the timer apply. `lidguard on` on a desktop simply keeps it from sleeping, which `caffeinate` may do more simply. A desktop on a UPS reads as on battery, but has no internal charge to watch.
 - **Readings every 30 seconds** (`INTERVAL_SECONDS`). A fast change can run for up to one interval (plus any window) before the guard acts.
 - **Notifications** go to the user logged in at the console. At the login window, or with no one logged in, the guard logs only.
-- **The guard needs the system's tools**: `pmset`, `ioreg`, `powermetrics`, `sysctl`, `launchctl` and `osascript` at their usual paths.
+- **The guard needs the system's tools**: `pmset`, `ioreg`, `powermetrics`, `notifyutil`, `sysctl`, `launchctl` and `osascript` at their usual paths.
+- **Fans** are reached through the SMC, which Apple does not document; see [Fans](#fans) for what has been checked and what has not.
 
 ## How it differs from caffeinate and Amphetamine
 
@@ -215,16 +283,19 @@ Use `caffeinate` when the lid stays open or you have a clamshell set-up. Use lid
 ## Development
 
 ```sh
-brew install bats-core shellcheck
+brew install bats-core shellcheck check-jsonschema
+make          # build the fan helper, libexec/lidguard-smc (universal; ARCHS= for this Mac only)
 make test     # the bats suite, against fakes; no root, nothing on the real Mac changes
-make lint     # shellcheck every script and plutil the plist templates
+make lint     # shellcheck every script, plutil the plist templates, compile the helper with warnings as errors
 ```
 
-The scripts are plain bash 3.2, the version macOS ships at `/bin/bash`. Every system command and path is overridable through an environment variable, which is how the suite runs entirely inside a temporary directory: `LIDGUARD_PMSET`, `LIDGUARD_IOREG`, `LIDGUARD_POWERMETRICS`, `LIDGUARD_OSASCRIPT`, `LIDGUARD_LAUNCHCTL`, `LIDGUARD_SUDO`, `LIDGUARD_SYSCTL`, `LIDGUARD_SYSADMINCTL`, `LIDGUARD_SLEEP`, `LIDGUARD_VISUDO`, `LIDGUARD_SUDOERS`, `LIDGUARD_CONSOLE`, `LIDGUARD_CONF`, `LIDGUARD_STATE_DIR`, `LIDGUARD_LOG`, `LIDGUARD_LOG_MAX_BYTES`, `LIDGUARD_GUARD`, `LIDGUARD_PLIST`, `LIDGUARD_RESET_PLIST`, `LIDGUARD_OWNER`, `LIDGUARD_GROUP`, `LIDGUARD_TRUST_UID` and `LIDGUARD_NOW`. `LIDGUARD_ALLOW_NONROOT` lets the guard run without root for tests, and `LIDGUARD_LOOP_MAX` ends the loop after that many passes. The guard drops every `LIDGUARD_*` variable when it runs as root, so none of these reach a real install, whoever starts it.
+The schema cases validate every document the CLI prints against `docs/schema` with `check-jsonschema` (or the older `jsonschema` command); without either they are skipped, and CI installs one. One case runs the real helper's `read` on the machine running the tests (read-only); no test writes a real fan.
+
+The scripts are plain bash 3.2, the version macOS ships at `/bin/bash`. Every system command and path is overridable through an environment variable, which is how the suite runs entirely inside a temporary directory: `LIDGUARD_PMSET`, `LIDGUARD_IOREG`, `LIDGUARD_POWERMETRICS`, `LIDGUARD_OSASCRIPT`, `LIDGUARD_LAUNCHCTL`, `LIDGUARD_SUDO`, `LIDGUARD_SYSCTL`, `LIDGUARD_SYSADMINCTL`, `LIDGUARD_SLEEP`, `LIDGUARD_VISUDO`, `LIDGUARD_NOTIFYUTIL`, `LIDGUARD_SMC`, `LIDGUARD_SOURCE_SMC`, `LIDGUARD_SW_VERS`, `LIDGUARD_HISTORY_SEGMENT_BYTES`, `LIDGUARD_SUDOERS`, `LIDGUARD_CONSOLE`, `LIDGUARD_CONF`, `LIDGUARD_STATE_DIR`, `LIDGUARD_LOG`, `LIDGUARD_LOG_MAX_BYTES`, `LIDGUARD_GUARD`, `LIDGUARD_PLIST`, `LIDGUARD_RESET_PLIST`, `LIDGUARD_OWNER`, `LIDGUARD_GROUP`, `LIDGUARD_TRUST_UID` and `LIDGUARD_NOW`. `LIDGUARD_ALLOW_NONROOT` lets the guard run without root for tests, and `LIDGUARD_LOOP_MAX` ends the loop after that many passes. The guard drops every `LIDGUARD_*` variable when it runs as root, so none of these reach a real install, whoever starts it.
 
 The fakes live in `test/fakes`, the fixtures in `test/fixtures` (see its README for which were captured from a real Mac). CI runs lint and the suite on `macos-latest`.
 
-`guard_rules.bats` and `guard_safety.bats` hold the scenarios pass by pass, 30 seconds apart, the way the loop runs the guard. `guard_loop.bats` covers the loop itself (the interval, failed passes, SIGTERM), `kick`, `check-reset` and the argument checks; `passwordless.bats` the sudoers file and every CLI root action through `sudo -n`.
+`history.bats` covers the history's lines, events, rotation, pruning and reader; `status_json.bats` the status document in each state; `fans.bats` every way a fan hold starts, is refused and ends, `lidguard fan`, and the real helper's argument checks. `guard_rules.bats` and `guard_safety.bats` hold the scenarios pass by pass, 30 seconds apart, the way the loop runs the guard. `guard_loop.bats` covers the loop itself (the interval, failed passes, SIGTERM), `kick`, `check-reset` and the argument checks; `passwordless.bats` the sudoers file and every CLI root action through `sudo -n`.
 
 ## Licence
 

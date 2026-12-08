@@ -19,6 +19,9 @@
 #   7. `disarm` enables sleep again and logs it
 #   8. `arm 60` ends by itself: after the minute the loop switches off and logs the timer
 #   9. `check-reset`: a stray disablesleep 1 with nothing armed is reset by the loop's next pass
+#  10. read-only: the history grew during the run and holds the on and the timer's off, `lidguard status --json` is a
+#      lidguard-status/1 document with a healthy guard, `lidguard history --json` has the run's samples, and the fan
+#      helper is root-owned and reads the SMC. It never writes a fan.
 # Takes about four and a half minutes.
 
 set -u
@@ -30,6 +33,8 @@ PLIST=/Library/LaunchDaemons/$LABEL.plist
 RESET_PLIST=/Library/LaunchDaemons/$RESET_LABEL.plist
 SUDOERS=/etc/sudoers.d/lidguard
 STATE=/var/db/lidguard/state
+HISTORY=/var/db/lidguard/history.jsonl
+SMC=/usr/local/libexec/lidguard-smc
 LOG=/var/log/lidguard.log
 
 passed=0
@@ -129,6 +134,19 @@ max_gap() {
   awk 'NR > 1 && $1 - prev > gap { gap = $1 - prev } { prev = $1 } END { print gap + 0 }'
 }
 
+history_lines() {
+  if [ -r "$HISTORY" ]; then wc -l <"$HISTORY" | tr -d ' '; else echo 0; fi
+}
+
+smc_reads() {
+  "$SMC" read 2>/dev/null | grep -q '^{"schema":"lidguard-smc/1"'
+}
+
+# history_has_since N PATTERN: a history line after line N holds PATTERN
+history_has_since() {
+  tail -n +"$(($1 + 1))" "$HISTORY" 2>/dev/null | grep -q -- "$2"
+}
+
 cleanup() {
   if ! root_guard disarm >/dev/null 2>&1 && [ "$PASSWORDLESS" = 0 ]; then sudo pmset -a disablesleep 0; fi
   echo
@@ -151,6 +169,8 @@ PASS_BOUND=$((INTERVAL + 20))
 GAP_BOUND=$((INTERVAL + 15))
 echo "A pass every $INTERVAL s: the next pass is awaited for at most $PASS_BOUND s."
 
+hist_mark=$(history_lines)
+
 echo
 echo "1. the command"
 check "lidguard is on PATH" command -v lidguard
@@ -171,6 +191,7 @@ check "both plists pass plutil -lint" plutil -lint "$PLIST" "$RESET_PLIST"
 if [ "$PASSWORDLESS" = 1 ]; then
   check "the sudoers file is root-owned, mode 0440" sudoers_closed "$SUDOERS"
 fi
+check "the fan helper ($SMC) is root-owned and closed to others" root_owned_closed "$SMC"
 
 echo
 echo "3. status"
@@ -234,6 +255,18 @@ mark=$(log_lines)
 check "check-reset: the loop's next pass set it back to 0" root_guard check-reset
 check "sleep is enabled" is_sleep_disabled 0
 check "the log records the reset" log_has_since "$mark" 'RESET:'
+
+echo
+echo "10. history, status --json and the fans (read-only)"
+check "the history grew during the run" test "$(history_lines)" -gt "$hist_mark"
+check "the history holds the on" history_has_since "$hist_mark" '"kind":"on","mode":"timed"'
+check "the history holds the timer's off" history_has_since "$hist_mark" '"kind":"off","reason":"timer","trip":false'
+check "status --json is lidguard-status/1 with a healthy guard" \
+  sh -c 'lidguard status --json | grep -q "^{\"schema\":\"lidguard-status/1\".*\"health\":\"ok\""'
+check "history --json has this run's samples" sh -c 'lidguard history --json --since 10m | grep -q "\"samples\":\[{\"t\":"'
+check "the fan helper reads the SMC (or says unsupported)" smc_reads
+check "no fan hold was made" test ! -e /var/db/lidguard/fan
+lidguard fan 2>/dev/null | sed 's/^/        /'
 
 echo
 echo "$passed passed, $failed failed"

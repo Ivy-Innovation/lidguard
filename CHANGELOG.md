@@ -2,6 +2,30 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## 0.2.0 (unreleased)
+
+Thermal history, a JSON contract for programs that drive lidguard, and opt-in fan control.
+
+### Added
+
+- `lidguard status --json`: a `lidguard-status/1` document (the mode and timer, the guard's health and heartbeat, its latest readings with units and their age, the last switch-off and whether it was a trip, the last refusal, the screen lock, every threshold with its default and range, the fans, the history, passwordless). Exit 0, or 2 with the document when the guard is not installed.
+- `docs/contract.md` and closed JSON Schemas in `docs/schema/` for `lidguard-status/1` and `lidguard-history/1`, with examples in `docs/examples/`. The test suite validates every document the CLI prints against them.
+- The thermal history: every pass, on or off, the guard appends one JSON line (thermal pressure and its source, battery temperature, charge, power source, lid, the sleep setting, each fan's speed) to `/var/db/lidguard/history.jsonl`, with events for on, off (reason and trip), refusals, resets and fan changes. Rotated daily and at its share of `HISTORY_MAX_MB`; rotated files go after `HISTORY_DAYS` or when the total is over the cap. Each line is one small appending write, and the reader skips and counts anything it cannot read.
+- `lidguard history [--since D] [--json] [--step S]`: a summary with sparklines and events, or `lidguard-history/1`, in buckets folded towards safety (worst level, highest temperature and fan speed, lowest charge).
+- While off, thermal pressure for the history comes from the system's pressure notification (`notifyutil`), not `powermetrics`: a pass off costs a few short processes. `HISTORY_POWERMETRICS_OFF=1` uses `powermetrics` instead; `HISTORY=0` records nothing and takes no readings while off.
+- `lidguard-smc`, a small C helper built by `make` (universal, arm64 and x86_64): `read` (each fan's actual, minimum, maximum and target speed and mode, as any user), `probe` (the SMC's F keys, read-only), `set FAN auto|RPM` (root only, clamped).
+- `lidguard fan` (read), `lidguard fan RPM` and `lidguard fan auto`, through the new guard subcommand `fan auto|RPM`. Off unless `FAN_CONTROL=1`. A hold sets every fan, clamped to its own range, for `FAN_HOLD_MINUTES` (30) unless renewed, and is refused while the Mac is hot. The guard gives every fan back to automatic when the hold ends, at any switch-off, on heat, when fans, thermal pressure or the battery temperature cannot be read, when `FAN_CONTROL` goes back to 0, at the start of its loop (every boot) and on uninstall; a release the SMC does not take stays owed until it does. It never writes a fan it does not hold.
+- The guard subcommand `config-spec` (each key's value, default and range, and the config notes), read by `status --json`.
+- Config keys `HISTORY`, `HISTORY_DAYS`, `HISTORY_MAX_MB`, `HISTORY_POWERMETRICS_OFF`, `FAN_CONTROL`, `FAN_HOLD_MINUTES`.
+- The smoke test checks, read-only, that the history grew and holds the run's events, that `status --json` reports a healthy guard, that `history --json` has the run's samples, and that the fan helper is root-owned and reads the SMC.
+
+### Changed
+
+- `lidguard install` and `make install` put the fan helper beside the guard, root-owned; `lidguard uninstall` gives the fans back and removes it with the history.
+- The guard runs the helper as root only when it is a regular, executable, root-owned file no one else can write, in a root-owned directory chain; otherwise not at all.
+- Fan reading and the history run outside errexit: nothing in them can fail a pass or keep a switch-off rule from running.
+- `lidguard status` shows the fans and the history.
+
 ## 0.1.0 (unreleased)
 
 First public release.
