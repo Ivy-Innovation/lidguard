@@ -58,3 +58,8 @@ uninstall:
 	rm -f $(BINDIR)/lidguard
 	rm -rf $(SHAREDIR)
 	@echo "lidguard: removed. $(LIBEXECDIR)/lidguard-guard and lidguard-smc went with 'lidguard uninstall'."
+
+# make app: test and build the menu-bar app, app/build/lidguard.app (macOS, Xcode 16 or later; see app/README.md)
+.PHONY: app
+app:
+	app/build.sh
