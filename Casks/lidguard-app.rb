@@ -6,7 +6,7 @@
 # and sha256 from dist/SHA256SUMS (lidguard-app-VERSION.zip: the signed, notarised and stapled app).
 cask "lidguard-app" do
   version "0.2.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "505ec5d0086e9d582b9847d5ea95f374c4845c7acd324f0053bf873694aee3f2"
 
   url "https://github.com/Ivy-Innovation/lidguard/releases/download/v#{version}/lidguard-app-#{version}.zip"
   name "lidguard"
