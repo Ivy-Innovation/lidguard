@@ -156,6 +156,8 @@ public struct FanRow: Equatable, Sendable {
     public var value: String
     public var range: String
     public var automatic: Bool
+    /// Automatic, held (by lidguard) or manual (another fan tool's hold, which lidguard leaves alone).
+    public var mode: String
     public var accessibilityLabel: String
 }
 
@@ -324,7 +326,6 @@ public enum Fold {
                 v.alert = AlertCard(title: "Switch-off did not hold", reason: nil, todo: Copy.offFailedTodo,
                                     buttons: [AlertButton(label: Copy.Command.copyCommand, action: .copy("sudo pmset -a disablesleep 0"), primary: true),
                                               AlertButton(label: Copy.Command.openLog, action: .openLog, primary: false)], grey: false)
-                v.tileTint = .amber
             } else {
                 v.key = .sleepOutside
                 v.glyph = GlyphSpec(kind: .unhealthy)
@@ -491,9 +492,11 @@ public enum Fold {
         let rows = report.fans.map { fan -> FanRow in
             let value = fan.rpm.map { Format.rpm($0) } ?? "unread"
             let range = "\(fan.min) to \(fan.max) rpm"
-            let mode = fan.automatic ? Copy.Fans.automatic : "set to \(fan.target ?? 0) rpm"
-            return FanRow(id: fan.id, name: fan.name, value: value, range: range, automatic: fan.automatic,
-                          accessibilityLabel: "\(fan.name) fan, \(value), \(mode), range \(range)")
+            let word = fan.automatic ? Copy.Fans.automatic : (report.heldByLidguard ? "held" : "manual")
+            let spoken = fan.automatic ? Copy.Fans.automatic
+                : (report.heldByLidguard ? "held at \(fan.target ?? 0) rpm" : "set by another fan tool")
+            return FanRow(id: fan.id, name: fan.name, value: value, range: range, automatic: fan.automatic, mode: word,
+                          accessibilityLabel: "\(fan.name) fan, \(value), \(spoken), range \(range)")
         }
         let note: String
         if report.fans.isEmpty {

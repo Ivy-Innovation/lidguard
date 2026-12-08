@@ -13,6 +13,16 @@ public struct HistorySeries: Equatable, Sendable {
         /// The highest fan speed in the sample, for the one fan line.
         public var fanRPM: Int?
         public var fans: [Int?]
+
+        public init(date: Date, on: Bool, thermal: ThermalLevel?, batteryC: Double?, chargePct: Int?, fanRPM: Int?, fans: [Int?]) {
+            self.date = date
+            self.on = on
+            self.thermal = thermal
+            self.batteryC = batteryC
+            self.chargePct = chargePct
+            self.fanRPM = fanRPM
+            self.fans = fans
+        }
     }
 
     public enum EventKind: String, Equatable, Sendable { case on, off, trip, refused, reset, fanManual, fanAuto }
@@ -24,6 +34,13 @@ public struct HistorySeries: Equatable, Sendable {
         public var reason: String?
         /// The words for a tooltip or VoiceOver, from the copy table.
         public var label: String
+
+        public init(date: Date, kind: EventKind, reason: String?, label: String) {
+            self.date = date
+            self.kind = kind
+            self.reason = reason
+            self.label = label
+        }
     }
 
     public enum Range: String, CaseIterable, Sendable, Identifiable {

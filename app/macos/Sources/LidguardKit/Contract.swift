@@ -380,10 +380,11 @@ extension Snapshot {
         let f = s.fans
         let fans = f.fans.map { e in
             Fan(id: e.index, name: Snapshot.fanName(e.index, count: f.fans.count), rpm: e.actual_rpm, min: e.min_rpm ?? 0,
-                max: e.max_rpm ?? 0, target: e.mode == "manual" ? (e.target_rpm ?? f.held?.rpm) : nil)
+                max: e.max_rpm ?? 0, target: e.mode == "manual" ? (e.target_rpm ?? f.held?.rpm ?? 0) : nil)
         }
         fanReport = FanReport(supported: !["unsupported", "no-fans", "no-helper", "unreadable"].contains(f.control),
-                              enabled: f.control == "ready", fans: fans, note: Snapshot.fanNote(f.control, f.detail))
+                              enabled: f.control == "ready", fans: fans, note: Snapshot.fanNote(f.control, f.detail),
+                              heldByLidguard: f.held != nil)
 
         self.init(version: s.version, on: s.on, mode: s.mode.flatMap(Mode.init(rawValue:)), until: s.until, since: s.since,
                   sleepDisabled: s.setting.sleep_disabled, readings: readings,
@@ -420,4 +421,8 @@ extension Snapshot {
 public struct HeldFans: Equatable, Sendable {
     public var rpm: Int
     public var until: Date
+    public init(rpm: Int, until: Date) {
+        self.rpm = rpm
+        self.until = until
+    }
 }

@@ -408,12 +408,15 @@ final class FoldTests: XCTestCase {
         XCTAssertTrue(fans.controllable)
         XCTAssertEqual(fans.rows.map(\.value), ["3012 rpm", "2994 rpm"])
         XCTAssertEqual(fans.rows.map(\.range), ["1499 to 5348 rpm", "1499 to 5776 rpm"])
-        XCTAssertEqual(fans.rows[0].accessibilityLabel, "Left fan, 3012 rpm, set to 3000 rpm, range 1499 to 5348 rpm")
+        XCTAssertEqual(fans.rows[0].accessibilityLabel, "Left fan, 3012 rpm, held at 3000 rpm, range 1499 to 5348 rpm")
         XCTAssertTrue(fans.note.hasPrefix("The guard returns the fans to Automatic"))
 
         let off = fold(Snapshot(status: try Fixture.status("status-off-after-trip")), now: at("2026-12-08T14:33:10Z"))
         XCTAssertEqual(off.fans?.controllable, false)
         XCTAssertEqual(off.fans?.note, Copy.Fans.controlOff)
+        // manual with no lidguard hold: another fan tool holds them, and lidguard says so
+        XCTAssertEqual(off.fans?.rows.map(\.mode), ["manual", "manual"])
+        XCTAssertEqual(on.fans?.rows.map(\.mode), ["held", "held"])
 
         let unsupported = Fold.fansView(FanReport(supported: false, enabled: false, fans: [Fan(id: 0, name: "Fan", rpm: 1200, min: 1200, max: 6000)], note: nil))
         XCTAssertEqual(unsupported?.note, "Fan control is not available on this Mac. lidguard shows the fans' speeds only.")

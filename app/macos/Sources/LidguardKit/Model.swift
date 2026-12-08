@@ -230,14 +230,17 @@ public struct FanReport: Equatable, Sendable {
     public var enabled: Bool
     public var fans: [Fan]
     public var note: String?
+    /// lidguard holds the fans (`fans.held`); a manual fan without it is another fan tool's doing.
+    public var heldByLidguard: Bool
 
     public var controllable: Bool { supported && enabled }
 
-    public init(supported: Bool, enabled: Bool, fans: [Fan], note: String? = nil) {
+    public init(supported: Bool, enabled: Bool, fans: [Fan], note: String? = nil, heldByLidguard: Bool = false) {
         self.supported = supported
         self.enabled = enabled
         self.fans = fans
         self.note = note
+        self.heldByLidguard = heldByLidguard
     }
 }
 

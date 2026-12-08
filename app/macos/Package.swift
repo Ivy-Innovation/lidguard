@@ -16,6 +16,8 @@ let package = Package(
         .target(name: "LidguardKit", path: "Sources/LidguardKit"),
         // The SwiftUI app: the menu-bar extra, Settings, first run, History, notifications and the Dock tile.
         .executableTarget(name: "LidguardApp", dependencies: ["LidguardKit"], path: "Sources/LidguardApp"),
+        // Draws the app icon's sizes and the glyphs' SVG sources at build time (build.sh).
+        .executableTarget(name: "lidguard-assets", dependencies: ["LidguardKit"], path: "Tools/lidguard-assets"),
         .testTarget(
             name: "LidguardKitTests",
             dependencies: ["LidguardKit"],
