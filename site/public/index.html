@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lidguard: keep a MacBook running with the lid closed</title>
+<meta name="description" content="lidguard keeps a MacBook running with the lid closed, only when you ask, with a root guard that switches it off on heat, a low battery, a warming bag, an unread sensor or the end of your time. Free and open source.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1217" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="lidguard">
+<meta property="og:description" content="Keep a MacBook running with the lid closed, only when you ask, with a guard that switches it off when it gets risky.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/copy.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/" aria-label="lidguard home">
+      <img src="/img/icon-512.webp" width="28" height="28" alt="">
+      <span>lidguard</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#guard">The guard</a>
+      <a href="#app">The app</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/Ivy-Innovation/lidguard">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">Free and open source for macOS</p>
+      <h1 id="hero-title">Keep your MacBook running with the lid closed.</h1>
+      <p class="lede">Only when you ask, and only for as long as you ask. A small guard runs as root, checks the Mac every 30 seconds, and switches lid-closed running off when it gets risky: heat, a low battery, a lid warming up in a bag, a sensor it cannot read, or the end of your time.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="#install">Install with Homebrew</a>
+        <a class="btn btn-ghost" href="https://github.com/Ivy-Innovation/lidguard/releases/download/v0.2.0/lidguard-app-0.2.0.dmg">Download the app (DMG)</a>
+      </div>
+      <p class="fine">Version 0.2.0. The menu-bar app needs macOS 14 or later. Signed with a Developer ID and notarised by Apple. MIT licence.</p>
+      <pre class="term" aria-label="Example commands"><code><span class="p">$</span> lidguard on 2h     <span class="c"># keep running with the lid closed for two hours</span>
+<span class="p">$</span> lidguard status    <span class="c"># what is on, and what the guard saw last</span>
+<span class="p">$</span> lidguard off       <span class="c"># back to normal: closing the lid sleeps the Mac</span></code></pre>
+    </div>
+    <figure class="hero-shot">
+      <picture>
+        <source srcset="/img/menu-03-on-timer-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="/img/menu-03-on-timer-light.webp" width="300" height="718" alt="The lidguard menu, switched on until 16:40 with 1 h 42 min left. Thermal pressure Nominal, battery 33.2 °C and charge 76%, each marked normal; the power is on mains and the lid is open; the last hour of readings; the fans; and the commands to switch on for 1, 2 or 8 hours, until switched off, or to switch off.">
+      </picture>
+    </figure>
+  </div>
+</section>
+
+<section class="safety" aria-label="The safety line">
+  <div class="wrap safety-row">
+    <svg class="mark" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.75 L14.75 3.9 V8.4 C14.75 12.1 12.35 14.9 9 16.25 C5.65 14.9 3.25 12.1 3.25 8.4 V3.9 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><rect x="8.125" y="5" width="1.75" height="5.6" rx="0.875" fill="currentColor"/><circle cx="9" cy="12.7" r="1.05" fill="currentColor"/></svg>
+    <p><strong>Never put the Mac in a bag or a closed space while lidguard is on.</strong> A closed MacBook that is not allowed to sleep keeps making heat. The guard watches for it and switches off, but it cannot cool anything. Use it on a hard, open surface, preferably on mains power.</p>
+  </div>
+</section>
+
+<section id="guard" class="band" aria-labelledby="guard-title">
+  <div class="wrap">
+    <h2 id="guard-title">What the guard watches</h2>
+    <p class="section-lede">While lid-closed running is on, the guard reads thermal pressure, the battery's temperature and charge, the power source and the lid. It switches off, notifies you and, if the lid is closed, puts the Mac to sleep, on the first of these rules that trips. The numbers are the defaults; you can change them in <code>/etc/lidguard.conf</code>.</p>
+
+    <ol class="rules">
+      <li><span class="band-mark hot" aria-hidden="true"></span><div><h3>Critical heat</h3><p>Thermal pressure reaches Trapping or Sleeping, the levels at which macOS itself is fighting heat. Off at once.</p></div></li>
+      <li><span class="band-mark hot" aria-hidden="true"></span><div><h3>Hot battery</h3><p>The battery reaches 45 °C. Off at once.</p></div></li>
+      <li><span class="band-mark hot" aria-hidden="true"></span><div><h3>Low battery</h3><p>On battery power with 15% charge or less.</p></div></li>
+      <li><span class="band-mark warm" aria-hidden="true"></span><div><h3>Sustained heavy load</h3><p>Thermal pressure stays Heavy for 60 seconds.</p></div></li>
+      <li><span class="band-mark warm" aria-hidden="true"></span><div><h3>Warm battery</h3><p>The battery stays at 42 °C or more for 90 seconds.</p></div></li>
+      <li><span class="band-mark warm" aria-hidden="true"></span><div><h3>A lid warming up</h3><p>With the lid closed on battery, the battery warms 5 °C from its lowest point in the last 10 minutes. That is what a bag or a cushion looks like.</p></div></li>
+      <li><span class="band-mark unread" aria-hidden="true"></span><div><h3>A sensor it cannot read</h3><p>A reading the rules need is missing for 60 seconds. The guard switches off rather than run blind.</p></div></li>
+      <li><span class="band-mark normal" aria-hidden="true"></span><div><h3>Your time is up</h3><p>The length you gave <code>lidguard on</code> runs out. An open-ended run ends at the next restart.</p></div></li>
+    </ol>
+
+    <div class="always">
+      <h3>And whatever happens</h3>
+      <ul>
+        <li>The guard puts sleep back at every boot, so a crash, a power cut or a restart never leaves the Mac unable to sleep.</li>
+        <li>A second, tiny job checks every 5 minutes that the guard is still there, and turns sleep back on if it is not.</li>
+        <li>It refuses to switch on unless your screen locks the moment the display turns off, and it turns the display off when the lid closes.</li>
+        <li>It refuses to switch on when the Mac is already hot or low on charge, and tells you why.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="app" aria-labelledby="app-title">
+  <div class="wrap">
+    <h2 id="app-title">The menu-bar app</h2>
+    <p class="section-lede">One glance answers one question: what happens if I close the lid now. The app shows the guard's latest readings with a word and a shape as well as a colour, the last hour, the fans, and switches on for 1, 2 or 8 hours or until you switch it off. It only drives the <code>lidguard</code> command and decides nothing itself, so if it quits, the guard carries on.</p>
+
+    <figure class="glyphs">
+      <picture>
+        <source srcset="/img/glyphs-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="/img/glyphs-light.webp" width="326" height="65" alt="The menu-bar icons: an outline shield for off, a solid shield for on, a shield draining from the top with 1:42 beside it for a timer, a shield with an exclamation mark when the guard switched off, a dashed shield with a slash when the guard is missing, and a faded shield while working.">
+      </picture>
+      <figcaption>The shield in the menu bar: off, on, on with a timer, switched off by the guard, guard missing, and working.</figcaption>
+    </figure>
+
+    <div class="shots">
+      <figure>
+        <picture>
+          <source srcset="/img/menu-02-on-until-off-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="/img/menu-02-on-until-off-light.webp" width="300" height="732" loading="lazy" alt="The menu while on until switched off: every reading normal, the last hour, the fans on automatic, and the switch-on commands with until I switch it off ticked.">
+        </picture>
+        <figcaption><strong>On until you switch it off.</strong> It ends at the next restart either way.</figcaption>
+      </figure>
+      <figure>
+        <picture>
+          <source srcset="/img/menu-05-tripped-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="/img/menu-05-tripped-light.webp" width="300" height="803" loading="lazy" alt="The menu after the guard switched off at 14:32: the battery reached 45.3 °C against a limit of 45 °C. It says to open the lid and move the Mac somewhere cooler, and to switch on again once the battery is under 42 °C. Switching on is unavailable until then.">
+        </picture>
+        <figcaption><strong>Switched off by the guard.</strong> The reading, the limit and what to do next, in plain words.</figcaption>
+      </figure>
+      <figure>
+        <picture>
+          <source srcset="/img/menu-07-refused-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="/img/menu-07-refused-light.webp" width="300" height="771" loading="lazy" alt="The menu after switching on was refused because the screen locks 5 minutes after the display turns off, with a button to open Lock Screen settings.">
+        </picture>
+        <figcaption><strong>Refused, with a reason.</strong> Here the screen lock would leave the Mac unlocked with the lid closed.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="history" class="band" aria-labelledby="history-title">
+  <div class="wrap split">
+    <div>
+      <h2 id="history-title">History and fans</h2>
+      <p>Every pass, on or off, the guard records its readings to a week of history: thermal pressure, battery temperature, charge, power, the lid, the sleep setting and each fan's speed, with every switch-on, switch-off and refusal. <code>lidguard history</code> sums it up in the terminal, and the app draws it.</p>
+      <p>Fans are read from the System Management Controller and shown always. Holding them at a speed is off by default and you switch it on yourself. A hold stays inside each fan's own range, is refused while the Mac is hot, ends by itself after 30 minutes, and the guard gives the fans back to macOS at any switch-off.</p>
+      <pre class="term"><code><span class="p">$</span> lidguard history --since 7d
+<span class="p">$</span> lidguard fan        <span class="c"># speeds, minimum, maximum, automatic or manual</span></code></pre>
+    </div>
+    <figure>
+      <picture>
+        <source srcset="/img/history-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="/img/history-light.webp" width="720" height="660" loading="lazy" alt="The history window over 24 hours: thermal pressure, battery temperature against the 42 °C warm mark and 45 °C limit, charge and fan speed, with the times lidguard was on shaded and one switch-off by the guard marked.">
+      </picture>
+      <figcaption>The last 24 hours: two runs, one switched off by the guard at 04:00.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <h2 id="install-title">Install</h2>
+    <p class="section-lede">lidguard needs an account with admin rights. Installing the guard asks for your password once; with <code>--passwordless</code> that is the last time.</p>
+
+    <div class="cards">
+      <div class="card">
+        <h3>Homebrew</h3>
+        <p>The command line tool and its guard.</p>
+        <div class="cmd"><pre><code>brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
+brew install lidguard
+sudo lidguard install</code></pre><button class="copy" type="button" data-copy="brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard &amp;&amp; brew install lidguard &amp;&amp; sudo lidguard install" hidden>Copy</button></div>
+      </div>
+      <div class="card">
+        <h3>The menu-bar app</h3>
+        <p>After the tap above. It brings the command with it, and its first run offers to install the guard.</p>
+        <div class="cmd"><pre><code>brew install --cask lidguard-app</code></pre><button class="copy" type="button" data-copy="brew install --cask lidguard-app" hidden>Copy</button></div>
+      </div>
+      <div class="card">
+        <h3>Disk image</h3>
+        <p>Drag <code>lidguard.app</code> to Applications. The app needs the <code>lidguard</code> command, from Homebrew or a checkout.</p>
+        <p><a class="btn btn-small" href="https://github.com/Ivy-Innovation/lidguard/releases/download/v0.2.0/lidguard-app-0.2.0.dmg">lidguard-app-0.2.0.dmg</a></p>
+        <p class="fine"><a href="https://github.com/Ivy-Innovation/lidguard/releases">All releases and checksums</a></p>
+      </div>
+    </div>
+
+    <details class="more">
+      <summary><span>From a checkout, and how to uninstall</span></summary>
+      <pre class="term"><code>git clone https://github.com/Ivy-Innovation/lidguard.git
+cd lidguard
+make                 <span class="c"># builds the fan helper (needs the Xcode Command Line Tools)</span>
+sudo make install</code></pre>
+      <p><code>lidguard uninstall</code> switches lid-closed running off, gives the fans back and removes the guard. With Homebrew, run it before <code>brew uninstall lidguard</code>, because Homebrew cannot run anything when a formula is removed. If you forget, the guard keeps working from its own copy, and if it is ever deleted, sleep comes back at the next boot. Upgrading or uninstalling the app leaves the guard alone; <code>brew uninstall --zap --cask lidguard-app</code> removes it too.</p>
+    </details>
+  </div>
+</section>
+
+<section id="faq" class="band" aria-labelledby="faq-title">
+  <div class="wrap narrow">
+    <h2 id="faq-title">Questions</h2>
+
+    <details>
+      <summary><span>Why not just use <code>caffeinate</code>?</span></summary>
+      <p><code>caffeinate</code> stops idle sleep while it runs. On a MacBook, closing the lid still sleeps the Mac unless it is in clamshell mode (mains power and an external display), because closing the lid is not idle sleep. lidguard uses <code>pmset disablesleep 1</code>, which keeps the Mac running with the lid closed on any power source. Use <code>caffeinate</code> when the lid stays open; use lidguard when you want the lid closed and something watching while it is.</p>
+    </details>
+
+    <details>
+      <summary><span>How is it different from Amphetamine?</span></summary>
+      <p>Amphetamine and similar apps manage power assertions with schedules and triggers. lidguard is a small command-line tool with a menu-bar app on top. What it adds is the guard: a root process that watches heat, charge, a warming closed lid and its own sensors, switches lid-closed running off when any of them goes wrong or its time ends, and puts sleep back at every boot.</p>
+    </details>
+
+    <details>
+      <summary><span>Is it safe?</span></summary>
+      <p>It is built to fail towards sleep. Every way of switching on has a way back off; a missing or corrupt state counts as off; a sensor it cannot read for a minute switches it off; and two separate jobs make sure sleep comes back after a crash or a restart. But it reads the Mac every 30 seconds, it cannot cool anything, and it cannot see every component. Keep the Mac on a hard, open surface, never in a bag, and check on it now and then. lidguard is provided as is, without warranty, under the MIT licence.</p>
+    </details>
+
+    <details>
+      <summary><span>Does it need root? What does it run as root?</span></summary>
+      <p>Changing the sleep setting needs root, so the guard is a LaunchDaemon. It runs from its own root-owned copy, never from a file your account could change, and every root action goes through a fixed list of guard subcommands that refuse any argument they do not expect. The optional passwordless mode lets your account run that guard, and nothing else, without a password. The full list is in the <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/SECURITY.md">security policy</a>.</p>
+    </details>
+
+    <details>
+      <summary><span>What about Intel Macs?</span></summary>
+      <p>The command, the fan helper and the app are universal and run on Intel. On Apple silicon the guard reads Apple's thermal pressure from <code>powermetrics</code>. On Intel, recent macOS reports the same levels; where it does not, the guard falls back to <code>pmset -g therm</code> and maps its speed limit and warning level to the same scale. That fallback was built from documented output and has not yet been checked on Intel hardware, so reports are welcome.</p>
+    </details>
+
+    <details>
+      <summary><span>Does it work on a Mac mini or an iMac?</span></summary>
+      <p>Yes, with fewer rules: a desktop has no battery or lid, so only the thermal rules, the fail-safe and the timer apply. On a desktop, <code>caffeinate</code> may do the job more simply.</p>
+    </details>
+
+    <details>
+      <summary><span>Is my session left unlocked with the lid closed?</span></summary>
+      <p>No. With sleep disabled, closing the lid does not lock the Mac by itself, so lidguard turns the display off when the lid closes and, by default, refuses to switch on unless the screen locks the moment the display turns off.</p>
+    </details>
+
+    <details>
+      <summary><span>Does it send anything anywhere?</span></summary>
+      <p>No. lidguard makes no network requests. The guard reads the Mac with the system's own tools and keeps its history on the Mac, and the app only talks to the <code>lidguard</code> command. This page has no trackers and loads nothing from anywhere else.</p>
+    </details>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p><img src="/img/icon-512.webp" width="20" height="20" alt=""> lidguard by Ivy Innovation</p>
+    <nav aria-label="Project links">
+      <a href="https://github.com/Ivy-Innovation/lidguard">Source on GitHub</a>
+      <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/LICENSE">MIT licence</a>
+      <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/CHANGELOG.md">Changelog</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
