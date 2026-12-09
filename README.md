@@ -128,6 +128,8 @@ Check a fresh install end to end with `scripts/smoke-local.sh` (about four and a
 | `lidguard fan` | Each fan's speed, range, target and mode, whether lidguard holds them, and whether fan control is on. Reads only; no password. |
 | `lidguard fan RPM` | Holds every fan at RPM (clamped to each fan's own range) for `FAN_HOLD_MINUTES`, then gives them back. Only with `FAN_CONTROL=1`. See [Fans](#-fans). |
 | `lidguard fan auto` | Gives every fan back to the Mac's own control at once. |
+| `lidguard config` | The settings the guard uses now, `KEY=value`, from `/etc/lidguard.conf` or the defaults. |
+| `lidguard config KEY VALUE` | Sets one (for example `lidguard config FAN_CONTROL 1`) through the guard as root: writes `/etc/lidguard.conf` from the example's text when it is missing, changes only that key's line when it is there, and refuses an unknown key, a value outside its range, or a warm mark at or over the hot one. |
 | `lidguard kick` | Runs one guard pass now and prints what it logged. For checks: the loop keeps its own rhythm either way. |
 | `lidguard passwordless on` | Lets your account run the root guard through `sudo -n`, so no command above asks for a password again (asks for it this once). |
 | `lidguard passwordless off` | Removes that; a password is asked again. |
@@ -270,7 +272,7 @@ Thermal pressure from the notification is the same scale as from `powermetrics` 
 
 Reading is always on and needs no password: `lidguard fan` shows each fan's speed, its minimum and maximum, the target and whether it is automatic or manual; the history records each fan's speed every pass; `lidguard status --json` reports them.
 
-To control them, set `FAN_CONTROL=1` in `/etc/lidguard.conf`, then:
+To control them, turn fan control on with `lidguard config FAN_CONTROL 1` (or the Fan control switch in the app's Settings), then:
 
 ```sh
 lidguard fan 3500   # hold every fan at 3500 rpm (each clamped to its own range) for 30 minutes
@@ -328,9 +330,9 @@ The guard reads `/etc/lidguard.conf` on every pass, so a change applies within o
 Example:
 
 ```sh
-printf 'BATTERY_HOT_C=43\nMAX_HOURS=8\n' | sudo tee /etc/lidguard.conf
-sudo chmod 644 /etc/lidguard.conf
-/usr/local/libexec/lidguard-guard config      # what the guard will use, and any line it ignores
+lidguard config BATTERY_HOT_C 43   # one setting at a time, through the guard (no prompt with passwordless on)
+lidguard config MAX_HOURS 8
+lidguard config                    # what the guard will use
 ```
 
 </details>
