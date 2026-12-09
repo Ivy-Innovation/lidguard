@@ -363,7 +363,7 @@ section.safety { padding: 0; }
 figure { margin: 0; }
 figcaption { font-size: 0.9rem; color: var(--ink-3); margin-top: 10px; }
 .glyphs { margin: 0 0 36px; }
-.glyphs img { width: 326px; border-radius: 10px; border: 1px solid var(--line); }
+.glyphs img { width: 542px; border-radius: 10px; border: 1px solid var(--line); }
 .shots { display: grid; gap: 28px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
 .shots img { width: 100%; max-width: 300px; border-radius: 12px; box-shadow: var(--shadow); border: 1px solid var(--line); }
 .shots figcaption { max-width: 300px; }
