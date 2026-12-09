@@ -108,6 +108,48 @@ struct MenuPanel: View {
 
 // MARK: - parts
 
+/// The landing page's thermal scale under the battery's reading: mint up to the warm mark, amber at it, coral at the
+/// switch-off mark, ticks at both, and the reading as a mark. Hidden from VoiceOver: the row says the reading and band.
+struct ThermalScaleBar: View {
+    let scale: ThermalScale
+    var body: some View {
+        let warm = scale.position(scale.warm), hot = scale.position(scale.hot)
+        VStack(alignment: .leading, spacing: 1) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(LinearGradient(stops: [
+                        .init(color: Color("thermal-cool", bundle: .main), location: 0),
+                        .init(color: Color("thermal-mint", bundle: .main), location: max(0, warm - 0.2)),
+                        .init(color: Color("thermal-warm", bundle: .main), location: warm),
+                        .init(color: Color("thermal-hot", bundle: .main), location: hot),
+                        .init(color: Color("thermal-hot", bundle: .main), location: 1),
+                    ], startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 4)
+                    ForEach([warm, hot], id: \.self) { x in
+                        Rectangle().fill(Color.primary.opacity(0.55)).frame(width: 1, height: 9).offset(x: w * x)
+                    }
+                    RoundedRectangle(cornerRadius: 1).fill(Color.primary)
+                        .overlay(RoundedRectangle(cornerRadius: 1).strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1))
+                        .frame(width: 5, height: 11).offset(x: w * scale.position(scale.value) - 2.5)
+                }
+                .frame(height: 11)
+            }
+            .frame(height: 11)
+            GeometryReader { geo in
+                let w = geo.size.width
+                ZStack(alignment: .topLeading) {
+                    Text("\(Int(scale.warm))").foregroundStyle(Band.warm.colour).offset(x: w * warm - 14)
+                    Text("\(Int(scale.hot)) °C").foregroundStyle(Band.hot.colour).offset(x: w * hot + 3)
+                }
+                .font(Fonts.mono(9.5))
+            }
+            .frame(height: 12)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct Header: View {
     let v: MenuView
     let toggle: (Bool) -> Void
@@ -116,7 +158,7 @@ private struct Header: View {
         HStack(alignment: .top, spacing: 10) {
             StateTile(v: v)
             VStack(alignment: .leading, spacing: 1) {
-                Text(v.header).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                Text(v.header).font(Fonts.heading(13.5))
                 if !v.second.isEmpty {
                     copyText(v.second).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
@@ -137,22 +179,26 @@ private struct Header: View {
     }
 }
 
+/// The guard on a night tile: awake while lidguard is on, asleep while it is off or cooling, in greys when the guard
+/// is not answering; ringed in the guard's mint while on, amber while a reading runs warm, coral after a switch-off.
 private struct StateTile: View {
     let v: MenuView
     var body: some View {
-        let fill: Color
-        let ink: Color
-        switch v.tileTint {
-        case .accent: fill = .accentColor; ink = .white
-        case .amber: fill = Color("tile-trip", bundle: .main); ink = .white
-        case .grey: fill = Color.primary.opacity(0.10); ink = .primary
+        let kind = v.glyph.kind
+        let asleep = [.off, .cooling].contains(kind)
+        let ring: Color
+        switch (v.tileTint, kind) {
+        case (_, .heatWarning), (_, .batteryWarning): ring = Color("thermal-warm", bundle: .main)
+        case (.accent, _): ring = Color("thermal-mint", bundle: .main)
+        case (.amber, _): ring = Color("tile-trip", bundle: .main)
+        case (.grey, _): ring = Color.primary.opacity(0.18)
         }
-        // the tile shows the state's glyph whole; the drain lives in the menu bar
-        let spec = v.glyph.kind == .timer ? GlyphSpec(kind: .on, opacity: v.glyph.opacity) : v.glyph
-        return RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(fill)
-            .frame(width: 28, height: 28)
-            .overlay(Image(nsImage: Images.glyph(spec, points: 18)).renderingMode(.template).foregroundStyle(ink))
+        return RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color("night", bundle: .main))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(ring, lineWidth: 1.5))
+            .frame(width: 38, height: 38)
+            .overlay(PixelImage(name: asleep ? "mascot-blink" : "mascot", scale: 2, night: true, grey: kind == .unhealthy))
+            .opacity(v.glyph.opacity < 1 ? 0.6 : 1)
             .accessibilityHidden(true)
     }
 }
@@ -161,7 +207,7 @@ struct SectionHeader: View {
     let title: String
     init(_ title: String) { self.title = title }
     var body: some View {
-        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.bottom, 6)
+        Text(title.uppercased()).font(Fonts.mono(10, medium: true)).tracking(0.8).foregroundStyle(.secondary).padding(.bottom, 6)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -174,21 +220,24 @@ private struct ReadingRowView: View {
     let row: ReadingRow
     let stale: Bool
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: row.icon.symbol).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
-            Text(row.label).font(.system(size: 13)).lineLimit(1).fixedSize()
-            Spacer(minLength: 4)
-            Text(row.value).font(.system(size: 13)).monospacedDigit().foregroundStyle(row.absent ? .secondary : .primary)
-                .lineLimit(1).minimumScaleFactor(0.85)
-            HStack(spacing: 4) {
-                if let band = row.band {
-                    BandMark(band: band)
-                    Text(band.word).font(.system(size: 11, weight: .semibold)).foregroundStyle(band.colour)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                PixelImage(name: row.icon.sprite).frame(width: 16)
+                Text(row.label).font(.system(size: 13)).lineLimit(1).fixedSize()
+                Spacer(minLength: 4)
+                Text(row.value).font(Fonts.mono(12.5, medium: true)).foregroundStyle(row.absent ? .secondary : .primary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                HStack(spacing: 4) {
+                    if let band = row.band {
+                        BandMark(band: band)
+                        Text(band.word).font(Fonts.mono(10.5, medium: true)).foregroundStyle(band.colour)
+                    }
                 }
+                .frame(width: 58, alignment: .leading)
             }
-            .frame(width: 58, alignment: .leading)
+            .frame(height: 24)
+            if let scale = row.scale { ThermalScaleBar(scale: scale).padding(.leading, 24).padding(.trailing, 66).padding(.bottom, 4) }
         }
-        .frame(height: 24)
         .opacity(stale ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel)
@@ -294,10 +343,10 @@ private struct FansSection: View {
             SectionHeader(Copy.Section.fans)
             ForEach(fans.rows, id: \.id) { row in
                 HStack(spacing: 8) {
-                    Image(systemName: "fan").font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
+                    PixelImage(name: "row-fan").frame(width: 16)
                     Text(row.name).font(.system(size: 13))
                     Spacer(minLength: 6)
-                    Text(row.value).font(.system(size: 13)).monospacedDigit()
+                    Text(row.value).font(Fonts.mono(12.5, medium: true))
                     Text(row.mode).font(.system(size: 11)).foregroundStyle(.secondary)
                         .frame(width: 62, alignment: .leading)
                 }

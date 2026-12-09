@@ -61,13 +61,7 @@ public enum AppIconDrawing {
 
     /// The sprite colours for an appearance: the grey tile draws the guard in greys.
     static func spriteColours(_ a: Appearance) -> [Character: CGColor] {
-        guard a == .grey else { return PixelPalette.night }
-        var out = PixelPalette.night
-        for (letter, grey) in [("g", 0.62), ("G", 0.45), ("w", 0.85), ("e", 0.95), ("c", 0.62)] as [(Character, Double)] {
-            out[letter] = CGColor(gray: grey, alpha: 1)
-        }
-        out["k"] = CGColor(gray: 0.1, alpha: 1)
-        return out
+        a == .grey ? PixelPalette.grey : PixelPalette.night
     }
 
     /// The Dock tile for a state: a mint glow while on, the time left on a plate, a coral plate after a switch-off by
