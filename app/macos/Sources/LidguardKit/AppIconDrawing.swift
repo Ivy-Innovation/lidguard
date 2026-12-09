@@ -3,8 +3,10 @@ import CoreText
 import Foundation
 import ImageIO
 
-/// The colour app icon and its Dock tiles, drawn on macOS's 1024 x 1024 grid (lidguard-design-language.md, "The colour
-/// app icon" and "The Dock tile and its state"): an ivory shield on a slate rounded square, the seam lit green.
+/// The colour app icon and its Dock tiles, drawn on macOS's 1024 x 1024 grid: the guard mascot (art/sprites.txt) on a
+/// night rounded square with the landing page's thermal rule under it. The mascot is drawn at a whole number of pixels
+/// per sprite pixel at every size, and the 16 and 32 px icons are the small mascot placed by hand, so no pixel of the
+/// art ever lands between two.
 public enum AppIconDrawing {
     public enum Appearance: Sendable { case standard, dark, grey }
 
@@ -17,15 +19,13 @@ public enum AppIconDrawing {
 
     public struct Options: Equatable, Sendable {
         public var appearance: Appearance = .standard
-        /// Overrides the appearance's seam colour (RGB 0 to 1).
-        public var seam: RGB?
-        public var glow: Double?
-        /// The 16 and 32 px drawing: no gradient, no glow, the seam 2 px high on whole pixels.
+        /// A mint glow behind the guard (0 to 1): the Dock tile while lidguard is on.
+        public var glow: Double = 0
+        /// The 16 and 32 px drawing: the small mascot on whole pixels, flat colours, no shadow.
         public var hinted = false
         public var plate: Plate = .none
-        public init(appearance: Appearance = .standard, seam: RGB? = nil, glow: Double? = nil, hinted: Bool = false, plate: Plate = .none) {
+        public init(appearance: Appearance = .standard, glow: Double = 0, hinted: Bool = false, plate: Plate = .none) {
             self.appearance = appearance
-            self.seam = seam
             self.glow = glow
             self.hinted = hinted
             self.plate = plate
@@ -43,118 +43,157 @@ public enum AppIconDrawing {
     }
 
     struct Palette {
-        var b0, b1, s0, s1, seam: RGB
-        var glow: Double
+        var top, bottom: RGB
+        var stars: Double
     }
 
     static func palette(_ a: Appearance) -> Palette {
         switch a {
-        case .standard:
-            return Palette(b0: RGB(hex: 0x2B3644), b1: RGB(hex: 0x121820), s0: RGB(hex: 0xF3EEE4), s1: RGB(hex: 0xE6E0D4), seam: RGB(hex: 0x22C55E), glow: 0.35)
-        case .dark:
-            return Palette(b0: RGB(hex: 0x1B222B), b1: RGB(hex: 0x07090C), s0: RGB(hex: 0xE6E0D4), s1: RGB(hex: 0xD8D1C3), seam: RGB(hex: 0x4ADE80), glow: 0.35)
-        case .grey:
-            return Palette(b0: RGB(hex: 0x3A3F47), b1: RGB(hex: 0x22262C), s0: RGB(hex: 0x9EA3AA), s1: RGB(hex: 0x8E939A), seam: RGB(hex: 0xB9BDC3), glow: 0)
+        case .standard: return Palette(top: RGB(hex: 0x1A2050), bottom: RGB(hex: 0x0B0F22), stars: 0.8)
+        case .dark: return Palette(top: RGB(hex: 0x121638), bottom: RGB(hex: 0x05070F), stars: 0.6)
+        case .grey: return Palette(top: RGB(hex: 0x3A3F47), bottom: RGB(hex: 0x22262C), stars: 0.25)
         }
     }
 
-    /// The Dock tile for a state (the seam brightens while on, amber with a plate when tripped, grey when unhealthy).
+    /// The thermal scale, cool to hot, with where each colour sits along the rule.
+    static let thermal: [(RGB, CGFloat)] = [(RGB(hex: 0x3FC9B2), 0), (RGB(hex: 0x52E3B4), 0.52), (RGB(hex: 0xF5B748), 0.733),
+                                            (RGB(hex: 0xFF6B57), 0.833), (RGB(hex: 0xE0443A), 1)]
+
+    /// The sprite colours for an appearance: the grey tile draws the guard in greys.
+    static func spriteColours(_ a: Appearance) -> [Character: CGColor] {
+        guard a == .grey else { return PixelPalette.night }
+        var out = PixelPalette.night
+        for (letter, grey) in [("g", 0.62), ("G", 0.45), ("w", 0.85), ("e", 0.95), ("c", 0.62)] as [(Character, Double)] {
+            out[letter] = CGColor(gray: grey, alpha: 1)
+        }
+        out["k"] = CGColor(gray: 0.1, alpha: 1)
+        return out
+    }
+
+    /// The Dock tile for a state: a mint glow while on, the time left on a plate, a coral plate after a switch-off by
+    /// the guard, and the grey tile when the guard is not answering.
     public static func dockOptions(for tile: DockTile) -> Options {
         switch tile {
         case .off: return Options()
-        case .on: return Options(seam: RGB(hex: 0x3BE07A), glow: 0.6)
-        case .timed(let text): return Options(seam: RGB(hex: 0x3BE07A), glow: 0.6, plate: .time(text))
-        case .tripped: return Options(seam: RGB(hex: 0xF2A516), glow: 0.45, plate: .trip)
+        case .on: return Options(glow: 0.55)
+        case .timed(let text): return Options(glow: 0.55, plate: .time(text))
+        case .tripped: return Options(plate: .trip)
         case .unhealthy: return Options(appearance: .grey, plate: .unhealthy)
         }
+    }
+
+    /// Pixels per sprite pixel for the mascot at an icon size: half the icon's width, in whole pixels.
+    public static func mascotScale(_ size: Int) -> Int { max(1, size / 32) }
+
+    /// Where the mascot's top left lands, in whole pixels from the top left of the icon.
+    public static func mascotOrigin(_ size: Int) -> (x: Int, y: Int) {
+        let m = mascotScale(size)
+        return ((size - 16 * m) / 2, Int((Double(size) * 0.2).rounded()))
     }
 
     /// Draws the icon into `ctx` filling a square of `size` points with its origin at the bottom left (the usual
     /// CoreGraphics bitmap orientation).
     public static func draw(in ctx: CGContext, size: CGFloat, options: Options = Options()) {
-        let p = palette(options.appearance)
-        let seamColour = options.seam ?? p.seam
-        let glow = options.hinted ? 0 : (options.glow ?? p.glow)
-        ctx.saveGState()
-        // to the 1024 grid with y running down, as the mockup's SVG
-        ctx.translateBy(x: 0, y: size)
-        ctx.scaleBy(x: size / 1024, y: -size / 1024)
-        let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
-
-        // the body, with the system's soft shadow
-        let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-        let bodyPath = CGPath(roundedRect: body, cornerWidth: 185, cornerHeight: 185, transform: nil)
-        if !options.hinted {
-            ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: -10 * size / 1024), blur: 28 * size / 1024, color: CGColor(gray: 0, alpha: 0.28))
-            ctx.addPath(bodyPath)
-            ctx.setFillColor(p.b1.cg())
-            ctx.fillPath()
-            ctx.restoreGState()
+        if options.hinted {
+            drawHinted(in: ctx, size: Int(size.rounded()), options: options)
+            return
         }
+        let p = palette(options.appearance)
+        let px = Int(size.rounded())
+        ctx.saveGState()
+        // y running down, in pixels
+        ctx.translateBy(x: 0, y: size)
+        ctx.scaleBy(x: 1, y: -1)
+        let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let unit = size / 1024
+
+        // the body on macOS's grid, with the system's soft shadow
+        let body = CGRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
+        let bodyPath = CGPath(roundedRect: body, cornerWidth: 185 * unit, cornerHeight: 185 * unit, transform: nil)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 10 * unit), blur: 28 * unit, color: CGColor(gray: 0, alpha: 0.28))
+        ctx.addPath(bodyPath)
+        ctx.setFillColor(p.bottom.cg())
+        ctx.fillPath()
+        ctx.restoreGState()
         ctx.saveGState()
         ctx.addPath(bodyPath)
         ctx.clip()
-        if options.hinted {
-            ctx.setFillColor(p.b1.cg())
-            ctx.fill(body)
-        } else {
-            let g = CGGradient(colorsSpace: rgb, colors: [p.b0.cg(), p.b1.cg()] as CFArray, locations: [0, 1])!
-            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 924), options: [])
-        }
-        ctx.restoreGState()
-        if !options.hinted {
-            ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 184.5, cornerHeight: 184.5, transform: nil))
-            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.10))
-            ctx.setLineWidth(3)
-            ctx.strokePath()
+        let g = CGGradient(colorsSpace: rgb, colors: [p.top.cg(), p.bottom.cg()] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: body.minY), end: CGPoint(x: 0, y: body.maxY), options: [])
+
+        // a few stars, each a whole number of pixels
+        let star = max(1, px / 128)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0.953, blue: 0.769, alpha: p.stars))
+        for (sx, sy) in [(190, 180), (790, 150), (850, 330), (160, 430), (700, 240), (300, 290)] as [(Double, Double)] {
+            ctx.fill(CGRect(x: (sx * unit).rounded(), y: (sy * unit).rounded(), width: CGFloat(star), height: CGFloat(star)))
         }
 
-        // the shield, 520 tall, its lower half 6% darker (the base under the lid)
-        let s = 520.0 / 14.5
-        var t = CGAffineTransform(translationX: 512 - 9 * s, y: 240 - 1.75 * s).scaledBy(x: s, y: s)
-        let shield = Glyph.shieldPath().copy(using: &t)!
+        // the glow while on
+        let m = mascotScale(px)
+        let o = mascotOrigin(px)
+        if options.glow > 0 {
+            let centre = CGPoint(x: CGFloat(o.x + 8 * m), y: CGFloat(o.y) + 7.5 * CGFloat(m))
+            let glow = CGGradient(colorsSpace: rgb, colors: [RGB(hex: 0x52E3B4).cg(0.5 * options.glow), RGB(hex: 0x52E3B4).cg(0)] as CFArray,
+                                  locations: [0, 1])!
+            ctx.drawRadialGradient(glow, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: 15 * CGFloat(m), options: [])
+        }
+
+        // the thermal rule under the guard
+        let ruleY = (Double(px) * 0.765).rounded()
+        let ruleH = max(1, (Double(px) * 0.022).rounded())
+        let ruleW = (Double(px) * 0.46).rounded()
+        let ruleX = ((Double(px) - ruleW) / 2).rounded()
+        let rule = CGRect(x: ruleX, y: ruleY, width: ruleW, height: ruleH)
+        let colours = thermal.map { options.appearance == .grey ? CGColor(gray: 0.55, alpha: 1) : $0.0.cg() }
+        let scale = CGGradient(colorsSpace: rgb, colors: colours as CFArray, locations: thermal.map(\.1))!
         ctx.saveGState()
-        ctx.addPath(shield)
-        ctx.clip()
-        if options.hinted {
-            ctx.setFillColor(p.s0.cg())
-            ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-        } else {
-            ctx.setFillColor(p.s0.cg())
-            ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 530))
-            ctx.setFillColor(p.s1.cg())
-            ctx.fill(CGRect(x: 0, y: 530, width: 1024, height: 494))
-        }
+        ctx.clip(to: rule)
+        ctx.drawLinearGradient(scale, start: CGPoint(x: rule.minX, y: 0), end: CGPoint(x: rule.maxX, y: 0), options: [])
+        ctx.restoreGState()
         ctx.restoreGState()
 
-        // the seam, lit from inside
-        let seam: CGRect
-        if options.hinted {
-            let px = 1024 / size
-            let height = 2 * px
-            let width = (360 / px).rounded() * px
-            let top = ((530 / px) - 1).rounded() * px
-            seam = CGRect(x: ((1024 - width) / 2 / px).rounded() * px, y: top, width: width, height: height)
-            ctx.setFillColor(seamColour.cg())
-            ctx.fill(seam)
-        } else {
-            seam = CGRect(x: 362, y: 512, width: 300, height: 36)
-            let seamPath = CGPath(roundedRect: seam, cornerWidth: 18, cornerHeight: 18, transform: nil)
-            if glow > 0 {
-                ctx.saveGState()
-                ctx.setShadow(offset: .zero, blur: 48 * size / 1024, color: seamColour.cg(min(1, glow * 1.6)))
-                ctx.addPath(seamPath)
-                ctx.setFillColor(seamColour.cg())
-                ctx.fillPath()
-                ctx.restoreGState()
-            }
-            ctx.addPath(seamPath)
-            ctx.setFillColor(seamColour.cg())
-            ctx.fillPath()
-        }
+        // the edge
+        ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 0.5 * unit, dy: 0.5 * unit), cornerWidth: 184.5 * unit, cornerHeight: 184.5 * unit, transform: nil))
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.10))
+        ctx.setLineWidth(3 * unit)
+        ctx.strokePath()
 
+        // the guard, on whole pixels
+        PixelSprite.named("mascot").draw(in: ctx, origin: CGPoint(x: o.x, y: o.y), scale: CGFloat(m),
+                                          colours: spriteColours(options.appearance))
+        ctx.restoreGState()
+
+        // the plates are drawn on the 1024 grid, y down
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: size)
+        ctx.scaleBy(x: size / 1024, y: -size / 1024)
         drawPlate(options.plate, in: ctx)
+        ctx.restoreGState()
+    }
+
+    /// The 16 and 32 px icons: the small mascot placed by hand on a flat night tile, the thermal rule as three flat
+    /// runs, everything on whole pixels (32 is 16 doubled).
+    static func drawHinted(in ctx: CGContext, size: Int, options: Options) {
+        let k = max(1, size / 16)
+        let p = palette(options.appearance)
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: CGFloat(size))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setShouldAntialias(true)
+        let inset = CGFloat(k)
+        let tile = CGRect(x: inset, y: inset, width: CGFloat(size) - 2 * inset, height: CGFloat(size) - 2 * inset)
+        ctx.addPath(CGPath(roundedRect: tile, cornerWidth: 3 * CGFloat(k), cornerHeight: 3 * CGFloat(k), transform: nil))
+        ctx.setFillColor(p.bottom.cg())
+        ctx.fillPath()
+        PixelSprite.named("mascot-small").draw(in: ctx, origin: CGPoint(x: 2 * k, y: 2 * k), scale: CGFloat(k),
+                                                colours: spriteColours(options.appearance))
+        ctx.setShouldAntialias(false)
+        let runs: [(Int, Int, RGB)] = [(2, 7, RGB(hex: 0x52E3B4)), (9, 3, RGB(hex: 0xF5B748)), (12, 2, RGB(hex: 0xFF6B57))]
+        for (x, w, c) in runs {
+            ctx.setFillColor(options.appearance == .grey ? CGColor(gray: 0.55, alpha: 1) : c.cg())
+            ctx.fill(CGRect(x: x * k, y: 13 * k, width: w * k, height: k))
+        }
         ctx.restoreGState()
     }
 
@@ -170,7 +209,7 @@ public enum AppIconDrawing {
             drawCentredText(text, centreX: 700, baseline: 892, size: 190, in: ctx)
         case .trip, .unhealthy:
             let disc = CGRect(x: 806 - 132, y: 806 - 132, width: 264, height: 264)
-            ctx.setFillColor(plate == .trip ? RGB(hex: 0xE39A12).cg() : RGB(hex: 0x8E8E93).cg())
+            ctx.setFillColor(plate == .trip ? RGB(hex: 0xD93F33).cg() : RGB(hex: 0x8E8E93).cg())
             ctx.fillEllipse(in: disc)
             ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
             ctx.setLineWidth(14)
