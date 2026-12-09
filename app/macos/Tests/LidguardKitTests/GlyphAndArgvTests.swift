@@ -26,10 +26,13 @@ final class GlyphTests: XCTestCase {
         XCTAssertEqual(changes, 7)
     }
 
-    func testFillTop() {
-        XCTAssertEqual(Glyph.fillTop(fraction: 1), 1.75)
-        XCTAssertEqual(Glyph.fillTop(fraction: 0), 16.25)
-        XCTAssertEqual(Glyph.fillTop(fraction: 0.5), 9.0)
+    func testFillTopRow() {
+        XCTAssertEqual(Glyph.fillTopRow(fraction: 1), 1, "full: the whole shield")
+        XCTAssertEqual(Glyph.fillTopRow(fraction: 1.0 / 8), 14, "one eighth: the last two rows")
+        // every eighth moves the line by whole rows, always downwards
+        let rows = (1...8).map { Glyph.fillTopRow(fraction: Double($0) / 8) }
+        XCTAssertEqual(rows, rows.sorted(by: >))
+        XCTAssertEqual(Set(rows).count, 8)
     }
 
     /// Draw each glyph and count its ink: the fill grows with each eighth, and the five glyphs differ.
@@ -58,8 +61,14 @@ final class GlyphTests: XCTestCase {
     }
 
     func testSVGSources() {
-        XCTAssertTrue(Glyph.svg(GlyphSpec(kind: .unhealthy)).contains("stroke-dasharray=\"2.6 1.8\""))
-        XCTAssertTrue(Glyph.svg(GlyphSpec(kind: .timer, fill: 0.5)).contains("y=\"9.000\""))
+        let svg = Glyph.svg(GlyphSpec(kind: .unhealthy))
+        XCTAssertTrue(svg.contains("shape-rendering=\"crispEdges\""))
+        XCTAssertTrue(svg.contains("viewBox=\"0 0 18 18\""))
+        // every rect sits on whole points
+        let numbers = try! NSRegularExpression(pattern: " (x|y|width|height)=\"([^\"]*)\"")
+        let values = numbers.matches(in: svg, range: NSRange(svg.startIndex..., in: svg)).map { String(svg[Range($0.range(at: 2), in: svg)!]) }
+        XCTAssertFalse(values.isEmpty)
+        XCTAssertTrue(values.allSatisfy { Int($0) != nil }, "\(values.filter { Int($0) == nil })")
     }
 
     func testAppIconRendersEverySize() {

@@ -61,6 +61,15 @@ enum Gallery {
             ("13-password-needed", doc(base(), lost: true)),
             ("14-cli-missing", FoldInput(read: .cliMissing, now: now, zone: utc)),
             ("15-cli-unreadable", FoldInput(read: .unreadable("This app reads lidguard-status/1; lidguard 0.1.0 has no status --json."), now: now, zone: utc)),
+            ("17-on-battery-warm", doc(base { s in
+                timer(&s)
+                s.readings.batteryTemp = .ok(39.5)
+            })),
+            ("18-cooling", doc(base { s in
+                s.lastOff = OffEvent(reason: "battery-hot", at: at1432)
+                s.readings = Readings(at: now.addingTimeInterval(-4), thermal: .ok(.nominal), batteryTemp: .ok(43.1), charge: .ok(58),
+                                      power: .ok(.mains), lid: .ok(.open))
+            }, ack: now)),
             ("16-fans-held", doc(base { s in
                 timer(&s)
                 s.fans = FanReport(supported: true, enabled: true,
@@ -111,6 +120,23 @@ enum Gallery {
         }
         .padding(14)
         write(drain.background(Color.white), dark: false, to: dir.appendingPathComponent("glyph-drain-eighths.png"))
+        // every frame of every glyph, magnified on whole pixels, in light and dark
+        let frames = VStack(alignment: .leading, spacing: 10) {
+            ForEach(GlyphKind.allCases, id: \.self) { kind in
+                HStack(spacing: 10) {
+                    Text(kind.rawValue).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 150, alignment: .leading)
+                    ForEach(0..<Glyph.frameCount(kind), id: \.self) { f in
+                        Image(nsImage: Images.glyph(GlyphSpec(kind: kind, fill: kind == .timer ? 5.0 / 8 : 1, frame: f), points: 54))
+                            .renderingMode(.template)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        for dark in [false, true] {
+            write(frames.background(dark ? Color(white: 0.12) : Color(white: 0.96)), dark: dark,
+                  to: dir.appendingPathComponent("glyph-frames-\(dark ? "dark" : "light").png"))
+        }
         let tiles = HStack(spacing: 16) {
             ForEach(Array([DockTile.off, .on, .timed("1:42"), .tripped, .unhealthy].enumerated()), id: \.offset) { _, t in
                 Image(nsImage: Images.appIcon(AppIconDrawing.dockOptions(for: t), pixels: 256)).resizable().frame(width: 96, height: 96)
@@ -132,8 +158,9 @@ enum Gallery {
     }
 
     static let glyphStates: [(GlyphSpec, String?, String)] = [
-        (GlyphSpec(kind: .off), nil, "off"), (GlyphSpec(kind: .on), nil, "on"), (GlyphSpec(kind: .timer, fill: 7.0 / 8), "1:42", "timer"),
-        (GlyphSpec(kind: .tripped), nil, "tripped"), (GlyphSpec(kind: .unhealthy), nil, "unhealthy"),
+        (GlyphSpec(kind: .off), nil, "off"), (GlyphSpec(kind: .on), nil, "guarding"), (GlyphSpec(kind: .timer, fill: 7.0 / 8), "1:42", "timer"),
+        (GlyphSpec(kind: .heatWarning), "1:42", "heat"), (GlyphSpec(kind: .batteryWarning), "1:42", "battery"),
+        (GlyphSpec(kind: .tripped), nil, "tripped"), (GlyphSpec(kind: .cooling), nil, "cooling"), (GlyphSpec(kind: .unhealthy), nil, "unhealthy"),
         (GlyphSpec(kind: .off, opacity: 0.5), nil, "working"),
     ]
 

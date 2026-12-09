@@ -1,7 +1,7 @@
 import Foundation
 import LidguardKit
 
-// lidguard-assets OUT_DIR: the app icon's asset-catalogue sizes (16 and 32 px hand-hinted) and the five glyphs as SVG,
+// lidguard-assets OUT_DIR: the app icon's asset-catalogue sizes (16 and 32 px hand-hinted) and every glyph frame as SVG,
 // drawn from the same geometry the app draws with, so the build never ships a stale picture.
 let args = CommandLine.arguments
 guard args.count == 2 else {
@@ -29,7 +29,10 @@ try JSONSerialization.data(withJSONObject: contents, options: [.prettyPrinted, .
     .write(to: iconset.appendingPathComponent("Contents.json"))
 
 for kind in GlyphKind.allCases {
-    let spec = GlyphSpec(kind: kind, fill: kind == .timer ? 7.0 / 8 : 1)
-    try Glyph.svg(spec).write(to: glyphs.appendingPathComponent("\(kind.rawValue).svg"), atomically: true, encoding: .utf8)
+    for frame in 0..<Glyph.frameCount(kind) {
+        let spec = GlyphSpec(kind: kind, fill: kind == .timer ? 7.0 / 8 : 1, frame: frame)
+        let name = frame == 0 ? kind.rawValue : "\(kind.rawValue).\(frame + 1)"
+        try Glyph.svg(spec).write(to: glyphs.appendingPathComponent("\(name).svg"), atomically: true, encoding: .utf8)
+    }
 }
 print("assets written to \(out.path)")
