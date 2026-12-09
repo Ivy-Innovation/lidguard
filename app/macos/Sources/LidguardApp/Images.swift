@@ -48,6 +48,21 @@ enum Images {
         return image
     }
 
+    /// A shared sprite at a whole number of points per pixel, in a palette. Drawn at the screen's own scale, so on a
+    /// Retina display each sprite pixel is a square of whole device pixels.
+    static func sprite(_ name: String, scale: Int, palette: [Character: CGColor], paletteName: String) -> NSImage {
+        let key = "p-\(name)-\(scale)-\(paletteName)"
+        if let hit = cache[key] { return hit }
+        let sprite = PixelSprite.named(name)
+        let image = NSImage(size: NSSize(width: sprite.width * scale, height: sprite.height * scale), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            sprite.draw(in: ctx, scale: CGFloat(scale), colours: palette)
+            return true
+        }
+        cache[key] = image
+        return image
+    }
+
     /// The app icon (or a Dock tile variant) at `pixels`.
     static func appIcon(_ options: AppIconDrawing.Options = AppIconDrawing.Options(), pixels: Int = 256) -> NSImage {
         let key = "i-\(options)-\(pixels)"
@@ -127,7 +142,37 @@ struct DiamondShape: Shape {
     }
 }
 
+/// A shared sprite as a SwiftUI image: whole points per pixel, the outline dark on light surfaces and light on dark.
+struct PixelImage: View {
+    let name: String
+    var scale = 1
+    /// Night: the colours of the landing page's night ground, whatever the appearance.
+    var night = false
+    var grey = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let (palette, key): ([Character: CGColor], String) = grey ? (PixelPalette.grey, "grey")
+            : night ? (PixelPalette.night, "night") : scheme == .dark ? (PixelPalette.dark, "dark") : (PixelPalette.light, "light")
+        Image(nsImage: Images.sprite(name, scale: scale, palette: palette, paletteName: key))
+            .interpolation(.none)
+            .accessibilityHidden(true)
+    }
+}
+
 extension ReadingIcon {
+    /// The reading's pixel icon (art/sprites.txt).
+    var sprite: String {
+        switch self {
+        case .thermal: return "row-thermal"
+        case .temperature: return "row-temperature"
+        case .charge: return "row-charge"
+        case .power: return "row-power"
+        case .lid: return "row-lid"
+        case .rise: return "row-rise"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .thermal: return "gauge.with.dots.needle.33percent"

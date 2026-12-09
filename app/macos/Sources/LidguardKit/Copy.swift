@@ -34,7 +34,17 @@ public enum Copy {
         "blocked": ("", "Not available now. {refusal}"),
         "passwordless-lost": ("Password needed", "Passwordless is on, but sudo asked for a password, so this time macOS asks instead. Turn passwordless on again in Settings."),
         "sleep-outside": ("Sleep is off outside lidguard", "Something other than lidguard turned sleep off. The guard turns it back on within 30 s."),
+        // the revamp's states: a reading running warm while on (the header gains runningWarm), and cooling after a
+        // switch-off for heat
+        "warm.thermal": ("", "Thermal pressure is {level}. The guard switches off if it stays Heavy for {seconds}."),
+        "warm.battery": ("", "The battery is at {temp}. The guard switches off at {BATTERY_HOT_C} °C, or after {seconds} at {BATTERY_WARM_C} °C or more."),
+        "warm.charge": ("", "The charge is {pct} on battery. The guard switches off at {BATTERY_LOW_PCT}%."),
+        "cooling.battery": ("Off, cooling down", "Closing the lid sleeps the Mac. Switching on waits until the battery is under {BATTERY_WARM_C} °C."),
+        "cooling.thermal": ("Off, cooling down", "Closing the lid sleeps the Mac. Switching on waits until thermal pressure is back to Nominal."),
     ]
+
+    /// Added to the header while a reading runs warm.
+    public static let runningWarm = ", running warm"
 
     /// The do line for the fault states that have one as words rather than as an action.
     public static let offFailedTodo = "Open the lid, or run `sudo pmset -a disablesleep 0` in Terminal."

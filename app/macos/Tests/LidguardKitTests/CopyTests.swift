@@ -21,7 +21,14 @@ final class CopyTests: XCTestCase {
             "cli-timeout": ("lidguard did not answer", "`lidguard status` took longer than 10 s. The guard keeps working without the app."),
             "passwordless-lost": ("Password needed", "Passwordless is on, but sudo asked for a password, so this time macOS asks instead. Turn passwordless on again in Settings."),
             "sleep-outside": ("Sleep is off outside lidguard", "Something other than lidguard turned sleep off. The guard turns it back on within 30 s."),
+            // the revamp's (lidguard-app-revamp.md): a reading running warm while on, and cooling after a switch-off
+            "warm.thermal": ("", "Thermal pressure is {level}. The guard switches off if it stays Heavy for {seconds}."),
+            "warm.battery": ("", "The battery is at {temp}. The guard switches off at {BATTERY_HOT_C} °C, or after {seconds} at {BATTERY_WARM_C} °C or more."),
+            "warm.charge": ("", "The charge is {pct} on battery. The guard switches off at {BATTERY_LOW_PCT}%."),
+            "cooling.battery": ("Off, cooling down", "Closing the lid sleeps the Mac. Switching on waits until the battery is under {BATTERY_WARM_C} °C."),
+            "cooling.thermal": ("Off, cooling down", "Closing the lid sleeps the Mac. Switching on waits until thermal pressure is back to Nominal."),
         ]
+        XCTAssertEqual(Copy.runningWarm, ", running warm")
         for (key, words) in design {
             XCTAssertEqual(Copy.states[key]?.header, words.0, key)
             XCTAssertEqual(Copy.states[key]?.second, words.1, key)

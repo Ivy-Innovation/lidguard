@@ -91,6 +91,52 @@ final class GlyphStateTests: XCTestCase {
         XCTAssertEqual(v.glyph.kind, .unhealthy)
     }
 
+    // MARK: the words and the scale
+
+    func testAWarningSaysWhatTheGuardWillDo() throws {
+        let heat = try view("synthetic-status-on-thermal-moderate")
+        XCTAssertTrue(heat.header.hasSuffix(", running warm"), heat.header)
+        XCTAssertEqual(heat.second, "Thermal pressure is Moderate. The guard switches off if it stays Heavy for 60 s.")
+        let battery = try view("synthetic-status-on-battery-warm")
+        XCTAssertEqual(battery.second, "The battery is at 39.5 °C. The guard switches off at 45 °C, or after 90 s at 42 °C or more.")
+        let charge = try view("synthetic-status-on-charge-low")
+        XCTAssertEqual(charge.second, "The charge is 22% on battery. The guard switches off at 15%.")
+        // a calm reading keeps the timed state's own words
+        let calm = try view("cli-0.2.0-status-on-timed")
+        XCTAssertFalse(calm.header.contains("running warm"))
+        XCTAssertTrue(calm.second.hasSuffix("Closing the lid keeps the Mac running."))
+    }
+
+    func testCoolingSaysWhatSwitchingOnWaitsFor() throws {
+        let v = try view("synthetic-status-off-after-battery-trip-warm", ack: true)
+        XCTAssertEqual(v.header, "Off, cooling down")
+        XCTAssertEqual(v.second, "Closing the lid sleeps the Mac. Switching on waits until the battery is under 42 °C.")
+        let thermal = fold(snapshot { s in
+            s.lastOff = OffEvent(reason: "thermal-heavy", at: mockNow.addingTimeInterval(-600))
+            s.readings.thermal = .ok(.moderate)
+        }, ack: mockNow)
+        XCTAssertEqual(thermal.second, "Closing the lid sleeps the Mac. Switching on waits until thermal pressure is back to Nominal.")
+    }
+
+    func testTheBatteryRowCarriesTheThermalScale() throws {
+        let v = try view("synthetic-status-on-battery-warm")
+        let battery = try XCTUnwrap(v.readings?.first { $0.icon == .temperature })
+        let scale = try XCTUnwrap(battery.scale)
+        XCTAssertEqual(scale.value, 39.5)
+        XCTAssertEqual(scale.warm, 42)
+        XCTAssertEqual(scale.hot, 45)
+        XCTAssertEqual(scale.position(20), 0)
+        XCTAssertEqual(scale.position(50), 1)
+        XCTAssertEqual(scale.position(99), 1)
+        XCTAssertLessThan(scale.position(scale.warm), scale.position(scale.hot))
+        // only the battery's row has one, and an unread battery has none
+        XCTAssertEqual(v.readings?.filter { $0.scale != nil }.count, 1)
+        let unread = fold(snapshot { $0.readings.batteryTemp = .unread })
+        XCTAssertNil(unread.readings?.first { $0.icon == .temperature }?.scale)
+        // the span reaches past a raised switch-off mark
+        XCTAssertEqual(ThermalScale(value: 30, warm: 46, hot: 50).high, 55)
+    }
+
     // MARK: the frames
 
     func testEveryKindHasItsFrames() {

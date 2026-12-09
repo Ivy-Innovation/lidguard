@@ -81,9 +81,11 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(v.readings?.map(\.value), ["Moderate", "40.6 °C", "22%", "battery", "closed", "+2.8 °C in 6 min"])
         XCTAssertEqual(v.readings?.map(\.band), [.warm, .warm, .warm, nil, nil, .warm])
         XCTAssertEqual(v.readings?.last?.label, "Lid warming")
-        // seen with the lid closed (an external display): the copy's lid-closed line
-        XCTAssertEqual(v.header, "On, lid closed")
-        XCTAssertEqual(v.second, "The display is off and the screen is locked.")
+        // seen with the lid closed (an external display): the lid-closed header, running warm, and in place of the
+        // lid-closed line what the guard will do about the warmest reading (thermal pressure first)
+        XCTAssertEqual(v.header, "On, lid closed, running warm")
+        XCTAssertEqual(v.second, "Thermal pressure is Moderate. The guard switches off if it stays Heavy for 60 s.")
+        XCTAssertEqual(v.glyph.kind, .heatWarning)
     }
 
     func testSwitchedOffByTheGuard() {

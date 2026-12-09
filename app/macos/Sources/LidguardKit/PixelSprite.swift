@@ -131,6 +131,16 @@ public enum PixelPalette {
         return out
     }
 
+    /// The guard in greys: the tile while the guard is not answering.
+    public static let grey: [Character: CGColor] = {
+        var out = night
+        for (letter, g) in [("g", 0.62), ("G", 0.45), ("w", 0.85), ("e", 0.95), ("c", 0.62)] as [(Character, Double)] {
+            out[letter] = CGColor(gray: g, alpha: 1)
+        }
+        out["k"] = CGColor(gray: 0.1, alpha: 1)
+        return out
+    }()
+
     /// Every letter a sprite may use.
     public static let letters: Set<Character> = Set(hex.keys).union(["k", "q"])
 }
