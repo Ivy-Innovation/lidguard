@@ -41,6 +41,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         content.body = spec.body
         content.categoryIdentifier = spec.category.rawValue
         content.sound = spec.sound ? .default : nil
+        if let url = NotificationAttachments.copy(of: spec.art),
+           let attachment = try? UNNotificationAttachment(identifier: "art", url: url, options: nil) {
+            content.attachments = [attachment]
+        }
         switch spec.level {
         case .timeSensitive: content.interruptionLevel = .timeSensitive
         case .active: content.interruptionLevel = .active
@@ -67,6 +71,29 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
             DispatchQueue.main.async { self.onAction?(action) }
         }
         completionHandler()
+    }
+}
+
+/// The notifications' pixel art, drawn once into the app's caches folder. The system moves an attachment's file into
+/// its own store, so each notification gets a fresh copy of the art.
+enum NotificationAttachments {
+    static var folder: URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+              let id = Bundle.main.bundleIdentifier else { return nil }
+        return caches.appendingPathComponent(id).appendingPathComponent("notification-art")
+    }
+
+    static func copy(of art: NotificationArt) -> URL? {
+        guard let folder else { return nil }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("\(art.rawValue).png")
+        if !fm.fileExists(atPath: source.path) {
+            guard let png = art.png() else { return nil }
+            try? png.write(to: source)
+        }
+        let copy = folder.appendingPathComponent("\(art.rawValue)-\(UUID().uuidString).png")
+        return (try? fm.copyItem(at: source, to: copy)) == nil ? nil : copy
     }
 }
 

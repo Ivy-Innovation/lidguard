@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What the app notifies, chosen from the status (lidguard-menubar.md, "Notifications"): one notification per
@@ -12,6 +13,56 @@ public struct NotificationSpec: Equatable, Sendable {
     public var level: Copy.NotifyLevel
     public var category: Category
     public var sound: Bool
+    /// The small picture beside the words: the rule's pixel icon on the night tile.
+    public var art: NotificationArt = .fault
+}
+
+/// The pixel attachment a notification carries, one per kind of switch-off, drawn from the shared sprites on the
+/// landing page's night tile (64 pt, whole points per pixel).
+public enum NotificationArt: String, CaseIterable, Sendable {
+    case heat, battery, bag, charge, sensor, timer, fault
+
+    /// The art for a switch-off reason (the copy table's keys).
+    public static func forReason(_ reason: String) -> NotificationArt {
+        switch reason {
+        case "thermal-critical", "thermal-heavy": return .heat
+        case "battery-hot", "battery-warm": return .battery
+        case "lid-warming": return .bag
+        case "battery-low": return .charge
+        case "unread": return .sensor
+        case "timer": return .timer
+        default: return .fault
+        }
+    }
+
+    /// The sprite and its scale: a 12-pixel rule icon at 4, or the guard (in greys, for a fault) at 3.
+    public var sprite: (name: String, scale: Int) {
+        switch self {
+        case .heat: return ("rule-heat", 4)
+        case .battery: return ("rule-hotbatt", 4)
+        case .bag: return ("rule-bag", 4)
+        case .charge: return ("rule-lowbatt", 4)
+        case .sensor: return ("rule-sensor", 4)
+        case .timer: return ("rule-timer", 4)
+        case .fault: return ("mascot", 3)
+        }
+    }
+
+    /// The art as a PNG, 64 pt at `scale` pixels per point: a night tile with the sprite centred on whole pixels.
+    public func png(scale: Int = 2) -> Data? {
+        let size = 64 * scale
+        guard let ctx = PixelSprite.bitmap(width: size, height: size) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(size))
+        ctx.scaleBy(x: 1, y: -1)
+        let tile = CGRect(x: 0, y: 0, width: size, height: size)
+        ctx.addPath(CGPath(roundedRect: tile, cornerWidth: CGFloat(14 * scale), cornerHeight: CGFloat(14 * scale), transform: nil))
+        ctx.setFillColor(PixelPalette.colour(0x0E1330))
+        ctx.fillPath()
+        let s = PixelSprite.named(sprite.name), k = sprite.scale * scale
+        let origin = CGPoint(x: (size - s.width * k) / 2, y: (size - s.height * k) / 2)
+        s.draw(in: ctx, origin: origin, scale: CGFloat(k), colours: self == .fault ? PixelPalette.grey : PixelPalette.dark)
+        return ctx.makeImage().flatMap(PixelSprite.encode)
+    }
 }
 
 public enum NotificationPlanner {
@@ -27,7 +78,7 @@ public enum NotificationPlanner {
         return NotificationSpec(id: "off-\(Int(off.at.timeIntervalSince1970))", title: Copy.offTitle,
                                 subtitle: Format.plain(Copy.fill(short, fill)),
                                 body: Format.plain(Copy.fill(entry.todo ?? "", fill)), level: entry.notify, category: category,
-                                sound: entry.notify != .passive)
+                                sound: entry.notify != .passive, art: NotificationArt.forReason(off.reason))
     }
 
     public struct Decision: Equatable, Sendable {
@@ -58,7 +109,8 @@ public enum NotificationPlanner {
             switch current.key {
             case .stale, .offFailed:
                 out.append(NotificationSpec(id: "fault-\(current.key.rawValue)-\(Int(now.timeIntervalSince1970))", title: current.header,
-                                            subtitle: Format.plain(current.second), body: "", level: .active, category: .fault, sound: true))
+                                            subtitle: Format.plain(current.second), body: "", level: .active, category: .fault, sound: true,
+                                            art: .fault))
             default: break
             }
         }
@@ -69,6 +121,6 @@ public enum NotificationPlanner {
     public static func fiveMinutesLeft(until: Date, zone: TimeZone = .current) -> NotificationSpec {
         NotificationSpec(id: "five-\(Int(until.timeIntervalSince1970))", title: "lidguard", subtitle: "5 min left",
                          body: "Closing the lid sleeps the Mac at \(Format.clock(until, zone: zone)).", level: .passive,
-                         category: .fiveMinutes, sound: false)
+                         category: .fiveMinutes, sound: false, art: .timer)
     }
 }

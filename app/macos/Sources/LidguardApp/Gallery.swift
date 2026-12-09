@@ -145,6 +145,19 @@ enum Gallery {
         .padding(14)
         write(tiles.background(Color(white: 0.85)), dark: false, to: dir.appendingPathComponent("dock-tiles.png"))
         if let png = AppIconDrawing.png(pixels: 1024) { try? png.write(to: dir.appendingPathComponent("app-icon-1024.png")) }
+        // the notifications' pixel art
+        let art = HStack(spacing: 12) {
+            ForEach(NotificationArt.allCases, id: \.self) { a in
+                VStack(spacing: 4) {
+                    if let png = a.png(), let image = NSImage(data: png) {
+                        Image(nsImage: image).resizable().interpolation(.none).frame(width: 64, height: 64)
+                    }
+                    Text(a.rawValue).font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(14)
+        write(art.background(Color(white: 0.93)), dark: false, to: dir.appendingPathComponent("notification-art.png"))
         // first run, each step, from the off fixture with the guard installed
         let firstModel = AppModel()
         firstModel.inject(base())
