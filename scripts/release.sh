@@ -11,6 +11,7 @@
 #   dist/lidguard-VERSION.tar.gz      the CLI source tree of HEAD plus the signed, notarised fan helper (the formula's)
 #   dist/lidguard-app-VERSION.zip     lidguard.app, signed with the hardened runtime, notarised and stapled (the cask's)
 #   dist/lidguard-app-VERSION.dmg     the app and an Applications link, signed, notarised and stapled
+#   dist/lidguard.dmg                 the same disk image, unversioned, so the site can link to releases/latest/download
 #   dist/SHA256SUMS
 # The tarball leaves out app/, Formula/ and Casks/, so filling the formula's and cask's sha256 afterwards does not
 # change what was released. It needs a clean tree: the tarball is HEAD, not the working copy.
@@ -94,6 +95,8 @@ if [ "$dmg" = 1 ]; then
   xcrun stapler staple -q "$DIST/lidguard-app-$VERSION.dmg"
   xcrun stapler validate "$DIST/lidguard-app-$VERSION.dmg"
   spctl -a -vv -t open --context context:primary-signature "$DIST/lidguard-app-$VERSION.dmg"
+  # the same disk image under a name that does not change, for releases/latest/download/lidguard.dmg
+  cp -p "$DIST/lidguard-app-$VERSION.dmg" "$DIST/lidguard.dmg"
 fi
 
 echo "== tarball"
@@ -105,6 +108,6 @@ cp -p libexec/lidguard-smc "$SRC/libexec/lidguard-smc"
 touch "$SRC/libexec/lidguard-smc"
 COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname wheel -czf "$DIST/lidguard-$VERSION.tar.gz" -C "$WORK" "lidguard-$VERSION"
 
-(cd "$DIST" && shasum -a 256 lidguard-* >SHA256SUMS)
+(cd "$DIST" && if [ -f lidguard.dmg ]; then shasum -a 256 lidguard-* lidguard.dmg; else shasum -a 256 lidguard-*; fi >SHA256SUMS)
 echo "== done"
 cat "$DIST/SHA256SUMS"

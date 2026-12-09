@@ -2,6 +2,16 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Each release also carries the disk image as `lidguard.dmg`, so `releases/latest/download/lidguard.dmg` always fetches the newest app. The site's Download for Mac button links to it.
+
+### Fixed
+
+- The first-run window copied `brew install Ivy-Innovation/lidguard/lidguard`, which cannot find this tap; it now copies the command that taps the repository by URL and installs the formula.
+
 ## 0.2.1 (2026-12-09)
 
 The first public release. It replaces 0.2.0, which was withdrawn before the repository was published.

@@ -186,6 +186,9 @@ p { margin: 0 0 1em; }
 .p { color: var(--mint); user-select: none; -webkit-user-select: none; }
 .c { color: #7F87A8; }
 .alt-install { margin: 14px 0 0; font-size: 0.92rem; color: var(--ink-2); }
+.mac-download { margin: 18px 0 0; }
+.mac-download .btn-download { min-height: 48px; padding: 0 22px; font-size: 1rem; }
+.dl-note { margin: 10px 0 0; font-size: 0.88rem; color: var(--ink-2); max-width: 36em; }
 
 .chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 24px 0 0; }
 .chips li { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 8px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 0.86rem; color: var(--ink-2); background: var(--surface); }

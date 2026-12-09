@@ -61,9 +61,9 @@ struct FirstRunView: View {
             copyText("The guard switches lid-closed running off when it gets risky, and puts sleep back after a restart or a crash. It installs `/usr/local/libexec/lidguard-guard` (root, every 30 s and at boot), two LaunchDaemons and `/var/db/lidguard/`.")
                 .fixedSize(horizontal: false, vertical: true)
             if model.cliPath == nil {
-                let command = "brew install \(Copy.tap)/lidguard"
+                let command = Copy.installCommand
                 Text("lidguard command not found").fontWeight(.semibold)
-                copyText("Install it with Homebrew: `\(command)`, then come back here. This step checks again each time the app becomes active.")
+                copyText("Install it with Homebrew from the \(Copy.tap) tap (Copy command puts it on the clipboard), then come back here. This step checks again each time the app becomes active.")
                 Button(Copy.Command.copyCommand) { model.perform(.copy(command)) }
             } else {
                 Choice(selected: passwordless, title: "Passwordless", recommended: true,
