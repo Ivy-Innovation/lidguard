@@ -80,7 +80,7 @@ value_of() {
   set_key BATTERY_HOT_C 40
   [ "$status" -eq 1 ]
   cmp "$BATS_TEST_TMPDIR/before" "$LIDGUARD_CONF"
-  ! grep -q CONFIG "$LIDGUARD_LOG" 2>/dev/null
+  [ -z "$(grep CONFIG "$LIDGUARD_LOG" 2>/dev/null || true)" ]
   [ -z "$(find "$(dirname "$LIDGUARD_CONF")" -name '*.lidguard-new.*')" ]
 }
 
@@ -167,5 +167,5 @@ value_of() {
   run "$CLI" config FAN_CONTROL 1
   [ "$status" -eq 0 ]
   grep -q "^sudo -n $LIDGUARD_GUARD config-set FAN_CONTROL 1$" "$FAKE_DIR/sudo-calls"
-  ! grep -v -E "^sudo -n (-k )?$LIDGUARD_GUARD " "$FAKE_DIR/sudo-calls"
+  [ -z "$(grep -v -E "^sudo -n (-k )?$LIDGUARD_GUARD " "$FAKE_DIR/sudo-calls" || true)" ]
 }
