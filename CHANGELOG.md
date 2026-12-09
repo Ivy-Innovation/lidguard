@@ -2,6 +2,26 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## 0.3.0 (unreleased)
+
+### Added
+
+- `lidguard config` lists the settings the guard uses, and `lidguard config KEY VALUE` sets one through the guard's new `config-set` subcommand: it writes `/etc/lidguard.conf` from the example's text when the file is missing, changes only that key's line when it is there, and refuses an unknown key, a value outside its range, a warm mark at or over the hot one, or a config the guard would not trust. Passwordless covers it. Fan control no longer needs a hand-written file.
+- The menu-bar app's Fan control switch in Settings, with the README's warning in one line; the menu's "fan control is off" note links to it.
+- Three menu-bar states: a flame badge while thermal pressure is Moderate or Heavy before its rule trips, a battery badge while the battery's temperature or its charge on battery is in the warm band, and cooling after a switch-off for heat until the reading is back under its warm mark. The menu says what the guard will do about each.
+- A setting for how the menu-bar icon moves: Warnings only (the default), Always or Never. Nothing moves with Reduce Motion on or while the display sleeps.
+- A pixel picture on each notification for the kind of switch-off.
+
+### Changed
+
+- The app takes the landing page's look: the guard mascot as the app icon and Dock tile, pixel glyphs in the menu bar, the guard on a night tile in the menu, pixel icons for the readings, Settings' tabs and first run, IBM Plex for headings and numerals, the thermal scale under the battery's reading and behind History's battery chart, and the safety bands' colours from the same scale (each still with its word and shape).
+- The site and the app draw their pixel art from one file, `art/sprites.txt`.
+- The Thresholds tab applies its changes through `lidguard config KEY VALUE`, one key per call.
+
+### Fixed
+
+- Settings opened from outside the menu (a notification, a link) did nothing on macOS 14 and later; it now opens through the app menu's own Settings item.
+
 ## 0.2.2 (2026-12-09)
 
 ### Added
