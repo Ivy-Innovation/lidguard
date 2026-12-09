@@ -242,7 +242,7 @@ public enum Fold {
         case .cliMissing:
             unhealthy(&v, .cliMissing)
             v.second = Copy.fill(Copy.states["cli-missing"]!.second, ["tap": Copy.tap])
-            let command = "brew install \(Copy.tap)/lidguard"
+            let command = Copy.installCommand
             v.alert = AlertCard(title: "Install it with Homebrew", reason: "`\(command)`",
                                 todo: "It looks in /opt/homebrew/bin and /usr/local/bin, or the path set in Settings.",
                                 buttons: [AlertButton(label: Copy.Command.copyCommand, action: .copy(command), primary: true)], grey: true)

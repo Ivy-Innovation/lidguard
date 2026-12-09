@@ -244,7 +244,7 @@ private struct AboutTab: View {
             Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0") (MIT licence)")
                 .foregroundStyle(.secondary)
             Text(Copy.safetyLine).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-            Link("github.com/ORG/lidguard", destination: URL(string: "https://github.com/ORG/lidguard")!)
+            Link("github.com/Ivy-Innovation/lidguard", destination: URL(string: Copy.tapURL)!)
         }
         .padding(24)
         .frame(maxWidth: .infinity)

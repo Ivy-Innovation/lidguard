@@ -12,6 +12,11 @@ All notable changes to lidguard are recorded here. The format follows [Keep a Ch
 
 - `CONTRIBUTING.md`, and a link to the release's disk image in the README.
 
+### Fixed
+
+- The app named a placeholder organisation: its "lidguard command not found" state now copies the command that taps `Ivy-Innovation/lidguard` and installs the formula, and Settings links to the repository. The schemas' `$id` name the repository too.
+- `app/build.sh` strips the app binary's debug map, which held the build machine's absolute paths.
+
 ## 0.2.0 (2026-12-08)
 
 Thermal history, a JSON contract for programs that drive lidguard, opt-in fan control, and a menu-bar app.

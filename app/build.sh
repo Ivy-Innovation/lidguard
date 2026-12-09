@@ -55,6 +55,8 @@ xcrun actool "$OUT/Assets.xcassets" --compile "$APP/Contents/Resources" --platfo
 
 echo "== bundle"
 cp "$BIN" "$APP/Contents/MacOS/lidguard"
+# drop the debug map, which names the build machine's object files by their absolute paths
+strip -S "$APP/Contents/MacOS/lidguard"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" "$PKG/Resources/Info.plist" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 printf 'APPL????' >"$APP/Contents/PkgInfo"

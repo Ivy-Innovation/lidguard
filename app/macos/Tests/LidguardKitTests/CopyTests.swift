@@ -16,7 +16,7 @@ final class CopyTests: XCTestCase {
             "not-installed": ("Guard not installed", "lidguard cannot switch on without its guard. Install it once with your admin password; with passwordless, that is the last time."),
             "stale": ("Guard not responding", "Its last check was {age} ago. Repair the guard, and switch off if the lid will be closed."),
             "off-failed": ("Could not switch off", "The guard switched off for {reason} but sleep still reads disabled. It tries again every 30 s."),
-            "cli-missing": ("lidguard command not found", "Install it with Homebrew: `brew install {tap}/lidguard`, then open this app again."),
+            "cli-missing": ("lidguard command not found", "Install it with Homebrew from the {tap} tap, then open this app again."),
             "cli-unreadable": ("Status unreadable", "`lidguard status --json` gave output this app does not understand. Update lidguard and this app to the same release."),
             "cli-timeout": ("lidguard did not answer", "`lidguard status` took longer than 10 s. The guard keeps working without the app."),
             "passwordless-lost": ("Password needed", "Passwordless is on, but sudo asked for a password, so this time macOS asks instead. Turn passwordless on again in Settings."),

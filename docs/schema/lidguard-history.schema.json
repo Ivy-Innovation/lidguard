@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/ORG/lidguard/blob/main/docs/schema/lidguard-history.schema.json",
+  "$id": "https://github.com/Ivy-Innovation/lidguard/blob/main/docs/schema/lidguard-history.schema.json",
   "title": "lidguard-history/1",
   "description": "What `lidguard history --json [--since D] [--step S]` prints: the guard's readings as a time series, its events, and a summary. See docs/contract.md.",
   "type": "object",

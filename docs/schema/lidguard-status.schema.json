@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/ORG/lidguard/blob/main/docs/schema/lidguard-status.schema.json",
+  "$id": "https://github.com/Ivy-Innovation/lidguard/blob/main/docs/schema/lidguard-status.schema.json",
   "title": "lidguard-status/1",
   "description": "What `lidguard status --json` prints: the mode, the guard's health, the latest readings the guard took, the last switch-off and refusal, the thresholds in force, the fans and the history file. See docs/contract.md.",
   "type": "object",
