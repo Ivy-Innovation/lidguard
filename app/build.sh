@@ -13,7 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PKG=$HERE/macos
 OUT=$HERE/build
 APP=$OUT/lidguard.app
-VERSION=${LIDGUARD_APP_VERSION:-0.2.2}
+VERSION=${LIDGUARD_APP_VERSION:-0.3.0}
 BUILD_NUMBER=${LIDGUARD_APP_BUILD:-$(git -C "$HERE" rev-list --count HEAD 2>/dev/null || echo 1)}
 
 test=1
