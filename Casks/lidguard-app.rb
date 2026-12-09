@@ -5,8 +5,8 @@
 # The app is a thin client of the lidguard command, so the cask depends on the formula. On a release, set version,
 # and sha256 from dist/SHA256SUMS (lidguard-app-VERSION.zip: the signed, notarised and stapled app).
 cask "lidguard-app" do
-  version "0.2.0"
-  sha256 "505ec5d0086e9d582b9847d5ea95f374c4845c7acd324f0053bf873694aee3f2"
+  version "0.2.1"
+  sha256 "e5dd566092e2cf8e42af203c04d6f1b99160eaddab349c6edf79bbc6f6a89335"
 
   url "https://github.com/Ivy-Innovation/lidguard/releases/download/v#{version}/lidguard-app-#{version}.zip"
   name "lidguard"
