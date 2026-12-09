@@ -5,51 +5,60 @@
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "0x63",
-          "green": "0x63",
-          "blue": "0x66",
+          "red": "0x5E",
+          "green": "0x5B",
+          "blue": "0x8C",
           "alpha": "1.000"
         }
       }
     },
     {
       "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0xB2",
+          "green": "0xAE",
+          "blue": "0xE0",
+          "alpha": "1.000"
+        }
+      },
       "appearances": [
         {
           "appearance": "luminosity",
           "value": "dark"
         }
-      ],
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "0xAE",
-          "green": "0xAE",
-          "blue": "0xB2",
-          "alpha": "1.000"
-        }
-      }
+      ]
     },
     {
       "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0x4A",
+          "green": "0x47",
+          "blue": "0x75",
+          "alpha": "1.000"
+        }
+      },
       "appearances": [
         {
           "appearance": "contrast",
           "value": "high"
         }
-      ],
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "0x48",
-          "green": "0x48",
-          "blue": "0x4A",
-          "alpha": "1.000"
-        }
-      }
+      ]
     },
     {
       "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0xCF",
+          "green": "0xCC",
+          "blue": "0xF0",
+          "alpha": "1.000"
+        }
+      },
       "appearances": [
         {
           "appearance": "luminosity",
@@ -59,16 +68,7 @@
           "appearance": "contrast",
           "value": "high"
         }
-      ],
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "0xD1",
-          "green": "0xD1",
-          "blue": "0xD6",
-          "alpha": "1.000"
-        }
-      }
+      ]
     }
   ],
   "info": {

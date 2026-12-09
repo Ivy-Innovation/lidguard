@@ -5,8 +5,8 @@
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "0x8A",
-          "green": "0x4F",
+          "red": "0x8F",
+          "green": "0x52",
           "blue": "0x00",
           "alpha": "1.000"
         }
@@ -14,42 +14,51 @@
     },
     {
       "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0xF5",
+          "green": "0xB7",
+          "blue": "0x48",
+          "alpha": "1.000"
+        }
+      },
       "appearances": [
         {
           "appearance": "luminosity",
           "value": "dark"
         }
-      ],
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "0xFB",
-          "green": "0xBF",
-          "blue": "0x24",
-          "alpha": "1.000"
-        }
-      }
+      ]
     },
     {
       "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0x7A",
+          "green": "0x45",
+          "blue": "0x00",
+          "alpha": "1.000"
+        }
+      },
       "appearances": [
         {
           "appearance": "contrast",
           "value": "high"
         }
-      ],
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "0x6E",
-          "green": "0x3F",
-          "blue": "0x00",
-          "alpha": "1.000"
-        }
-      }
+      ]
     },
     {
       "idiom": "universal",
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "red": "0xFF",
+          "green": "0xD2",
+          "blue": "0x7A",
+          "alpha": "1.000"
+        }
+      },
       "appearances": [
         {
           "appearance": "luminosity",
@@ -59,16 +68,7 @@
           "appearance": "contrast",
           "value": "high"
         }
-      ],
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "red": "0xFF",
-          "green": "0xD6",
-          "blue": "0x66",
-          "alpha": "1.000"
-        }
-      }
+      ]
     }
   ],
   "info": {
