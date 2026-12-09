@@ -13,7 +13,7 @@
 <a href="https://lidguard.ivy-innovation.com">Website</a> ·
 <a href="https://github.com/Ivy-Innovation/lidguard/releases/latest/download/lidguard.dmg">Download for Mac</a> ·
 <a href="https://github.com/Ivy-Innovation/lidguard/releases">Releases</a> ·
-<a href="#install">Install</a>
+<a href="#-install">Install</a>
 </p>
 
 <p>
@@ -51,7 +51,7 @@ Read this before you use it.
 
 ## <img src="docs/readme/icon-install.svg" width="22" height="22" alt=""> Install
 
-lidguard needs macOS and an account with admin rights. Installing the guard asks for your password once; with `--passwordless` (see [Passwordless operation](#passwordless-operation)) that is the last time.
+lidguard needs macOS and an account with admin rights. Installing the guard asks for your password once; with `--passwordless` (see [Passwordless operation](#-passwordless-operation)) that is the last time.
 
 ### Homebrew
 
@@ -126,7 +126,7 @@ Check a fresh install end to end with `scripts/smoke-local.sh` (about four and a
 | `lidguard history` | The recorded readings of the last 24 h: passes, switch-offs and trips, the share of time at each thermal level, the range and mean of the battery temperature, the charge and each fan, a sparkline of each, and the events. `--since 7d` (`90m`, `24h`, up to `30d`) changes the range. |
 | `lidguard history --json` | The same as a `lidguard-history/1` document; `--step 1m`, `5m`, `15m` or `1h` folds the passes into buckets. |
 | `lidguard fan` | Each fan's speed, range, target and mode, whether lidguard holds them, and whether fan control is on. Reads only; no password. |
-| `lidguard fan RPM` | Holds every fan at RPM (clamped to each fan's own range) for `FAN_HOLD_MINUTES`, then gives them back. Only with `FAN_CONTROL=1`. See [Fans](#fans). |
+| `lidguard fan RPM` | Holds every fan at RPM (clamped to each fan's own range) for `FAN_HOLD_MINUTES`, then gives them back. Only with `FAN_CONTROL=1`. See [Fans](#-fans). |
 | `lidguard fan auto` | Gives every fan back to the Mac's own control at once. |
 | `lidguard kick` | Runs one guard pass now and prints what it logged. For checks: the loop keeps its own rhythm either way. |
 | `lidguard passwordless on` | Lets your account run the root guard through `sudo -n`, so no command above asks for a password again (asks for it this once). |
@@ -142,7 +142,7 @@ When the screen lock is not immediate and you run `on` in a terminal, lidguard o
 
 ## <img src="docs/readme/icon-guard.svg" width="22" height="22" alt=""> How the guard decides
 
-While lid-closed running is on, the guard reads thermal pressure, the battery's temperature and charge, the power source and the lid on every pass. It switches off on the first rule that trips, notifies you, and, if the lid is closed, puts the Mac to sleep. The values are the defaults; see [Configuration](#configuration).
+While lid-closed running is on, the guard reads thermal pressure, the battery's temperature and charge, the power source and the lid on every pass. It switches off on the first rule that trips, notifies you, and, if the lid is closed, puts the Mac to sleep. The values are the defaults; see [Configuration](#-configuration).
 
 | Order | Rule | Trips when (defaults) |
 | --- | --- | --- |
@@ -382,7 +382,7 @@ sudo rm /Library/LaunchDaemons/io.ivy.lidguard.reset.plist
 - **Readings every 30 seconds** (`INTERVAL_SECONDS`). A fast change can run for up to one interval (plus any window) before the guard acts.
 - **Notifications** go to the user logged in at the console. At the login window, or with no one logged in, the guard logs only.
 - **The guard needs the system's tools**: `pmset`, `ioreg`, `powermetrics`, `notifyutil`, `sysctl`, `launchctl` and `osascript` at their usual paths.
-- **Fans** are reached through the SMC, which Apple does not document; see [Fans](#fans) for what has been checked and what has not.
+- **Fans** are reached through the SMC, which Apple does not document; see [Fans](#-fans) for what has been checked and what has not.
 
 ## <img src="docs/readme/icon-app.svg" width="22" height="22" alt=""> How it differs from caffeinate and Amphetamine
 
