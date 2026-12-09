@@ -62,13 +62,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch id {
             case "first-run": FirstRunWindow.show(self.model)
-            case "settings": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            case "settings": SettingsOpener.open()
             default: break
             }
         }
         model.start()
         if !model.firstRunDone, model.fixturePath == nil {
             FirstRunWindow.show(model)
+        }
+        // For checks, with a fixture only: open Settings on a tab (general, thresholds, guard, about) and, with
+        // LIDGUARD_APP_SNAPSHOT, draw it into a PNG.
+        if model.fixturePath != nil, let tab = ProcessInfo.processInfo.environment["LIDGUARD_APP_OPEN_SETTINGS"],
+           ["general", "thresholds", "guard", "about"].contains(tab) {
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                model.openSettings(tab: tab)
+                if let dir = ProcessInfo.processInfo.environment["LIDGUARD_APP_SNAPSHOT"] {
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    LiveSnapshot.write(to: URL(fileURLWithPath: dir))
+                }
+            }
         }
         if ProcessInfo.processInfo.environment["LIDGUARD_APP_OPEN_MENU"] == "1" {
             Task {
@@ -95,6 +108,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { StatusItemBridge.shared.open() }
         return true
+    }
+}
+
+/// Opens the Settings scene from outside a SwiftUI view (a notification, the fans' link, a check). macOS 14 no longer
+/// answers showSettingsWindow:, so it goes through the app menu's own Settings item, which the scene puts there.
+@MainActor
+enum SettingsOpener {
+    @discardableResult
+    static func open() -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let items = NSApp.mainMenu?.items.first?.submenu?.items ?? []
+        if let item = items.first(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command }), let action = item.action {
+            return NSApp.sendAction(action, to: item.target, from: item)
+        }
+        return NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
     }
 }
 

@@ -10,14 +10,31 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var model = model
         TabView(selection: $model.settingsTab) {
-            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            ThresholdsTab().tabItem { Label("Thresholds", systemImage: "thermometer.medium") }.tag("thresholds")
-            GuardTab().tabItem { Label("Guard", systemImage: "checkmark.shield") }.tag("guard")
-            AboutTab().tabItem { Label("About", systemImage: "info.circle") }.tag("about")
+            GeneralTab().tabItem { TabLabel(title: "General", sprite: "chip-app", scale: 3) }.tag("general")
+            ThresholdsTab().tabItem { TabLabel(title: "Thresholds", sprite: "rule-heat", scale: 2) }.tag("thresholds")
+            GuardTab().tabItem { TabLabel(title: "Guard", sprite: "chip-guard", scale: 3) }.tag("guard")
+            AboutTab().tabItem { TabLabel(title: "About", sprite: "mascot-small", scale: 2) }.tag("about")
         }
         .frame(width: 560)
         .onAppear { WindowTracker.shared.open += 1; model.updateActivationPolicy() }
         .onDisappear { WindowTracker.shared.open -= 1; model.updateActivationPolicy() }
+    }
+}
+
+/// A Settings tab's label: its pixel icon, 24 pt on whole points, and its title.
+private struct TabLabel: View {
+    let title: String
+    let sprite: String
+    let scale: Int
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            let palette = scheme == .dark ? PixelPalette.dark : PixelPalette.light
+            Image(nsImage: Images.sprite(sprite, scale: scale, palette: palette, paletteName: scheme == .dark ? "dark" : "light"))
+                .interpolation(.none)
+        }
     }
 }
 
@@ -39,6 +56,13 @@ private struct GeneralTab: View {
             }
             Text("Used by the switch at the top of the menu.").font(.caption).foregroundStyle(.secondary)
             Toggle("Show time left in the menu bar", isOn: $model.showTimeInMenuBar)
+            Picker("Animate the menu-bar icon", selection: $model.glyphAnimation) {
+                Text("Always").tag(GlyphAnimation.Policy.always)
+                Text("Warnings only").tag(GlyphAnimation.Policy.warningsOnly)
+                Text("Never").tag(GlyphAnimation.Policy.never)
+            }
+            Text("Warnings only: the heat and battery badges and cooling move; Always adds the guard's blink. Never with Reduce Motion on.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Show in Dock", isOn: $model.showInDock)
             Text("Off: lidguard lives in the menu bar only.").font(.caption).foregroundStyle(.secondary)
             Toggle("Five minutes left notification", isOn: $model.fiveMinutesNotice)
@@ -217,6 +241,19 @@ private struct GuardTab: View {
         let s = model.snapshot
         let g = s?.guardInfo
         VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                let installed = g?.installed == true
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color("night", bundle: .main))
+                    .frame(width: 56, height: 56)
+                    .overlay(PixelImage(name: installed ? "mascot" : "mascot-blink", scale: 3, night: true,
+                                        grey: !installed || model.view.key == .stale))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(installed ? "The guard is watching" : "The guard is not installed").font(Fonts.heading(15))
+                    Text(installed ? "It makes a pass every \(s?.thresholds["INTERVAL_SECONDS"] ?? 30) s, on or off, and puts sleep back at every boot."
+                         : "Install it from first run or with lidguard install.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Form {
                 LabeledContent("Guard") {
                     status(g?.installed == true ? "installed" : "not installed", ok: g?.installed == true)
@@ -272,7 +309,7 @@ private struct AboutTab: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(nsImage: Images.appIcon(pixels: 256)).resizable().frame(width: 84, height: 84).accessibilityHidden(true)
-            Text("lidguard").font(.system(size: 15, weight: .semibold))
+            Text("lidguard").font(Fonts.heading(17))
             Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.2") (MIT licence)")
                 .foregroundStyle(.secondary)
             Text(Copy.safetyLine).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
