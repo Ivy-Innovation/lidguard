@@ -55,11 +55,11 @@ lidguard needs macOS and an account with admin rights. Installing the guard asks
 
 ### Homebrew
 
-The command line tool and its guard:
+The command line tool and its guard. Homebrew 7 and later load a third-party tap only once you trust it, hence `brew trust`:
 
 ```sh
 brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
-brew trust ivy-innovation/lidguard      # Homebrew 7 and later load a third-party tap only once you trust it
+brew trust ivy-innovation/lidguard
 brew install lidguard
 sudo lidguard install
 ```
@@ -144,16 +144,16 @@ When the screen lock is not immediate and you run `on` in a terminal, lidguard o
 
 While lid-closed running is on, the guard reads thermal pressure, the battery's temperature and charge, the power source and the lid on every pass. It switches off on the first rule that trips, notifies you, and, if the lid is closed, puts the Mac to sleep. The values are the defaults; see [Configuration](#-configuration).
 
-| Order | Rule | Trips when (defaults) |
+| | Rule | Switches off when (defaults) |
 | --- | --- | --- |
-| 1 | `thermal-critical` | Thermal pressure is Trapping or Sleeping. At once. |
-| 2 | `battery-hot` | The battery is at or over 45 C. At once. |
-| 3 | `battery-low` | On battery power at or under 15% charge. |
-| 4 | `thermal-heavy` | Thermal pressure has been Heavy for 60 s (three passes in a row). |
-| 5 | `battery-warm` | The battery has been at or over 42 C for 90 s. |
-| 6 | `lid-warming` | With the lid closed on battery, the battery has warmed 5 C or more from its lowest reading in the last 10 minutes. This is the sign of a bag or a cushion. |
-| 7 | `unread` | A reading the rules need could not be taken for 60 s (three passes in a row). The fail-safe: the guard switches off rather than run blind. |
-| 8 | `timer` | The time given to `lidguard on` has run out. |
+| 1 | Critical heat | Thermal pressure reaches Trapping or Sleeping. At once. |
+| 2 | Hot battery | The battery is at or over 45 °C. At once. |
+| 3 | Low battery | On battery power at or under 15% charge. |
+| 4 | Heavy load | Thermal pressure stays Heavy for 60 s (three passes in a row). |
+| 5 | Warm battery | The battery stays at or over 42 °C for 90 s. |
+| 6 | A warming lid | With the lid closed on battery, the battery warms 5 °C or more from its lowest reading in the last 10 minutes: the sign of a bag or a cushion. |
+| 7 | Unread sensor | A reading the rules need cannot be taken for 60 s. The guard switches off rather than run blind. |
+| 8 | Timer | The time you gave `lidguard on` has run out. |
 
 Whatever happens, the guard puts sleep back at every boot, and a second, independent job turns it back on if the guard is ever removed. It also refuses to switch on unless the screen locks the moment the display turns off.
 
