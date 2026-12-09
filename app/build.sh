@@ -60,6 +60,9 @@ strip -S "$APP/Contents/MacOS/lidguard"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" "$PKG/Resources/Info.plist" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 printf 'APPL????' >"$APP/Contents/PkgInfo"
+# IBM Plex (SIL Open Font License), found through ATSApplicationFontsPath
+mkdir -p "$APP/Contents/Resources/Fonts"
+cp "$PKG/Resources/Fonts/"*.ttf "$PKG/Resources/Fonts/OFL.txt" "$APP/Contents/Resources/Fonts/"
 codesign --force --sign - --options runtime --timestamp=none "$APP"
 codesign --verify --strict "$APP"
 echo "architectures: $(lipo -archs "$APP/Contents/MacOS/lidguard")"
