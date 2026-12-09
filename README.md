@@ -212,10 +212,12 @@ The readings a Mac must give depend on the Mac: thermal pressure, the sleep sett
 
 ## <img src="docs/readme/icon-key.svg" width="22" height="22" alt=""> Passwordless operation
 
-Without it, every `on`, `off` and `kick` asks for your admin password. `lidguard passwordless on` (or `lidguard install --passwordless`, or `sudo make install PASSWORDLESS=1`) asks for it one last time and writes `/etc/sudoers.d/lidguard`:
+Without it, every `on`, `off` and `kick` asks for your admin password. `lidguard passwordless on` (or `lidguard install --passwordless`, or `sudo make install PASSWORDLESS=1`) asks for it one last time and writes `/etc/sudoers.d/lidguard`. That rule lets your account, and any program running as you, run the lidguard guard as root without a password, and nothing else.
 
 <details>
 <summary><b>The sudoers rule, and why the grant is narrow</b></summary>
+
+The rule:
 
 ```
 Defaults!/usr/local/libexec/lidguard-guard env_reset
