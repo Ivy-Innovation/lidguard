@@ -42,9 +42,8 @@ struct FirstRunView: View {
 
     private var before: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Spacer(); Image(nsImage: Images.appIcon(pixels: 256)).resizable().frame(width: 96, height: 96); Spacer() }
-                .accessibilityHidden(true)
-            Text("Keep your Mac running with the lid closed").font(.title2.weight(.semibold))
+            NightHero()
+            Text("Keep your Mac running with the lid closed").font(Fonts.heading(20))
             Text("lidguard keeps the Mac running with its lid closed, only when you ask and only for as long as you ask. A guard runs as root every 30 seconds and switches it off on heat, a low battery, a lid that keeps warming on battery (a bag), a sensor it cannot read, or the end of your time.")
                 .fixedSize(horizontal: false, vertical: true)
             Text(Copy.safetyLine).fontWeight(.semibold)
@@ -57,7 +56,7 @@ struct FirstRunView: View {
 
     private var install: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Install the guard").font(.title2.weight(.semibold))
+            Text("Install the guard").font(Fonts.heading(20))
             copyText("The guard switches lid-closed running off when it gets risky, and puts sleep back after a restart or a crash. It installs `/usr/local/libexec/lidguard-guard` (root, every 30 s and at boot), two LaunchDaemons and `/var/db/lidguard/`.")
                 .fixedSize(horizontal: false, vertical: true)
             if model.cliPath == nil {
@@ -107,7 +106,7 @@ struct FirstRunView: View {
         let lockState = model.snapshot?.lock ?? .unknown
         let required = (model.snapshot?.thresholds["REQUIRE_IMMEDIATE_LOCK"] ?? 1) == 1
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Screen lock").font(.title2.weight(.semibold))
+            Text("Screen lock").font(Fonts.heading(20))
             Text("With the lid closed and sleep off, the Mac stays unlocked until the screen lock starts. lidguard turns the display off when the lid closes, so the lock must start at once.")
                 .fixedSize(horizontal: false, vertical: true)
             if lockState == .immediate {
@@ -143,7 +142,7 @@ struct FirstRunView: View {
                 Spacer()
             }
             .accessibilityHidden(true)
-            Text("lidguard is ready").font(.title2.weight(.semibold)).frame(maxWidth: .infinity)
+            Text("lidguard is ready").font(Fonts.heading(20)).frame(maxWidth: .infinity)
             Text("It lives in the menu bar. Choose a length there when you want the Mac to keep running with the lid closed.")
                 .multilineTextAlignment(.center).frame(maxWidth: .infinity)
             if model.snapshot?.guardInfo.passwordless == true {
@@ -176,6 +175,46 @@ struct FirstRunView: View {
             buttons()
         }
         .padding(.top, 6)
+    }
+}
+
+/// First run's opening: the guard on the night ground with the landing page's line, the thermal rule, and the four
+/// steps with the site's pixel icons.
+struct NightHero: View {
+    static let steps: [(String, String)] = [("icon-install", "Install"), ("icon-on", "Switch on"), ("icon-close", "Close the lid"),
+                                            ("icon-watch", "The guard watches")]
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                PixelImage(name: "mascot", scale: 4, night: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Close the lid.").font(Fonts.heading(19)).foregroundStyle(.white)
+                    Text("Keep it running, under guard.").font(Fonts.heading(19)).foregroundStyle(Color("thermal-mint", bundle: .main))
+                }
+                Spacer(minLength: 0)
+            }
+            Capsule().fill(LinearGradient(colors: [Color("thermal-cool", bundle: .main), Color("thermal-mint", bundle: .main),
+                                                   Color("thermal-warm", bundle: .main), Color("thermal-hot", bundle: .main)],
+                                          startPoint: .leading, endPoint: .trailing))
+                .frame(height: 3)
+            HStack(spacing: 8) {
+                ForEach(Self.steps, id: \.0) { step in
+                    VStack(spacing: 6) {
+                        PixelImage(name: step.0, scale: 2, night: true)
+                        Text(step.1).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.85))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+                }
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color("night", bundle: .main)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Install, switch on, close the lid, and the guard watches.")
     }
 }
 

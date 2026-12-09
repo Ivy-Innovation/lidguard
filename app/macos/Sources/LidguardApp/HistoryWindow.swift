@@ -90,7 +90,7 @@ private struct Panel<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text(title.uppercased()).font(Fonts.mono(10, medium: true)).tracking(0.8).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             content
         }
     }
@@ -187,7 +187,16 @@ private struct LineChart: View {
     let domain: ClosedRange<Double>?
 
     var body: some View {
+        let values = series.points.compactMap(value)
         let chart = Chart {
+            // the thermal scale behind the battery: amber from the warm mark, coral from the switch-off mark
+            if rules.count == 2 {
+                let top = max(rules[1].1 + 2, (values.max() ?? 0) + 1, domain?.upperBound ?? 0)
+                RectangleMark(yStart: .value("warm", rules[0].1), yEnd: .value("hot", rules[1].1))
+                    .foregroundStyle(Color("thermal-warm", bundle: .main).opacity(0.12))
+                RectangleMark(yStart: .value("hot", rules[1].1), yEnd: .value("top", top))
+                    .foregroundStyle(Color("thermal-hot", bundle: .main).opacity(0.12))
+            }
             EventMarks(series: series)
             ForEach(series.points) { p in
                 if let y = value(p) {

@@ -145,6 +145,17 @@ enum Gallery {
         .padding(14)
         write(tiles.background(Color(white: 0.85)), dark: false, to: dir.appendingPathComponent("dock-tiles.png"))
         if let png = AppIconDrawing.png(pixels: 1024) { try? png.write(to: dir.appendingPathComponent("app-icon-1024.png")) }
+        // first run, each step, from the off fixture with the guard installed
+        let firstModel = AppModel()
+        firstModel.inject(base())
+        for step in 1...4 {
+            FirstRunState.shared.step = step
+            for dark in [false, true] {
+                write(FirstRunView(close: {}).environment(firstModel).background(dark ? Color(white: 0.16) : Color(white: 0.95)), dark: dark,
+                      to: dir.appendingPathComponent("first-run-\(step)-\(dark ? "dark" : "light").png"))
+            }
+        }
+        FirstRunState.shared.step = 1
         // Settings, each tab, from the timed fixture (fan control off in the config, on a Mac that supports it)
         let settingsModel = AppModel()
         settingsModel.inject(base(timer))
