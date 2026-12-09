@@ -38,17 +38,32 @@ public enum Argv {
         return ["history", "--json", "--since", since, "--step", step]
     }
 
-    /// `lidguard config set KEY=N ...`: 1 to 12 pairs, each `[A-Z_]+=[0-9]+`.
-    public static func configSet(_ pairs: [(String, Int)]) throws -> [String] {
-        guard (1...12).contains(pairs.count) else { throw Invalid.argument("\(pairs.count) pairs") }
-        var argv = ["config", "set"]
-        for (key, value) in pairs {
-            let pair = "\(key)=\(value)"
-            guard pair.range(of: #"^[A-Z_]{1,64}=[0-9]{1,6}$"#, options: .regularExpression) != nil else { throw Invalid.argument(pair) }
-            argv.append(pair)
-        }
-        return argv
+    /// `lidguard config`: the settings in force.
+    public static let configShow = ["config"]
+
+    /// `lidguard config KEY VALUE`: one setting, a key of capitals and underscores and a whole number of at most five
+    /// digits (the CLI's and the guard's own shape check). The guard checks the key and the range.
+    public static func config(_ key: String, _ value: Int) throws -> [String] {
+        guard key.range(of: #"^[A-Z_]{1,40}$"#, options: .regularExpression) != nil else { throw Invalid.argument(key) }
+        guard (0...99_999).contains(value) else { throw Invalid.argument("\(value)") }
+        return ["config", key, "\(value)"]
     }
+
+    /// Several settings, one `lidguard config KEY VALUE` call each (1 to 20), in an order the guard accepts one at a
+    /// time: the hot mark moves before the warm mark when it rises and after it when it falls, so the warm mark stays
+    /// below the hot one at every step.
+    public static func configSet(_ pairs: [(String, Int)], hotNow: Int? = nil) throws -> [[String]] {
+        guard (1...20).contains(pairs.count) else { throw Invalid.argument("\(pairs.count) pairs") }
+        var sorted = pairs.sorted { $0.0 < $1.0 }
+        if let hot = sorted.firstIndex(where: { $0.0 == "BATTERY_HOT_C" }), let warm = sorted.firstIndex(where: { $0.0 == "BATTERY_WARM_C" }),
+           let now = hotNow, sorted[hot].1 < now, hot < warm {
+            sorted.swapAt(hot, warm)
+        }
+        return try sorted.map { try config($0.0, $0.1) }
+    }
+
+    /// Fan control on or off: `lidguard config FAN_CONTROL 1|0`.
+    public static func fanControl(_ on: Bool) -> [String] { ["config", "FAN_CONTROL", on ? "1" : "0"] }
 
     public static func install(passwordless: Bool) -> [String] { passwordless ? ["install", "--passwordless"] : ["install"] }
 

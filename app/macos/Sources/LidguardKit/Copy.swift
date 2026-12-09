@@ -161,6 +161,12 @@ public enum Copy {
         public static let returnsNote = "The guard returns the fans to Automatic on any switch-off by the guard, when you switch off, on heat, and when this app quits. A hold also ends by itself after {minutes} unless the app renews it."
         public static let setSpeed = "Hold at"
         public static let oneControl = "lidguard holds every fan at one speed, each within its own range."
+        /// The switch in Settings, its warning (the README's, in one line) and the menu's way to it.
+        public static let controlSwitch = "Fan control"
+        public static let controlWarning = "A fan held low while the Mac works hard lets it run hotter than macOS would allow; a fan held high is loud and wears faster."
+        public static let controlDone = "Fan control is on. Hold a speed from the Fans section of the menu."
+        public static let controlUndone = "Fan control is off. The guard gives the fans back to macOS."
+        public static let turnOn = "Turn on fan control…"
     }
 
     // MARK: history

@@ -36,7 +36,7 @@ not_held() {
 @test "fan control is off by default: a hold is refused and nothing is written" {
   run "$GUARD" fan 3000
   [ "$status" -eq 2 ]
-  [[ "$output" == *"fan control is off; set FAN_CONTROL=1"* ]]
+  [[ "$output" == *"fan control is off; read the README"*"lidguard config FAN_CONTROL 1"* ]]
   [ -z "$(smc_sets)" ]
   not_held
   grep -q 'REFUSED fan: fan control is off' "$LIDGUARD_LOG"
@@ -334,7 +334,7 @@ not_held() {
   run "$CLI" fan
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" == "fan 0: 1503 rpm (range 1499 to 5348, target 1500), auto" ]]
-  [[ "$output" == *"control: off (set FAN_CONTROL=1"* ]]
+  [[ "$output" == *"control: off (read the README"*"lidguard config FAN_CONTROL 1)"* ]]
   reads smc=real
   run "$CLI" fan
   [[ "$output" == *"manual, but not lidguard's doing"* ]]

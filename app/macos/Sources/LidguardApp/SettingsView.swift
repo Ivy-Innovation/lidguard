@@ -8,11 +8,12 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        TabView {
-            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }
-            ThresholdsTab().tabItem { Label("Thresholds", systemImage: "thermometer.medium") }
-            GuardTab().tabItem { Label("Guard", systemImage: "checkmark.shield") }
-            AboutTab().tabItem { Label("About", systemImage: "info.circle") }
+        @Bindable var model = model
+        TabView(selection: $model.settingsTab) {
+            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            ThresholdsTab().tabItem { Label("Thresholds", systemImage: "thermometer.medium") }.tag("thresholds")
+            GuardTab().tabItem { Label("Guard", systemImage: "checkmark.shield") }.tag("guard")
+            AboutTab().tabItem { Label("About", systemImage: "info.circle") }.tag("about")
         }
         .frame(width: 560)
         .onAppear { WindowTracker.shared.open += 1; model.updateActivationPolicy() }
@@ -41,6 +42,7 @@ private struct GeneralTab: View {
             Toggle("Show in Dock", isOn: $model.showInDock)
             Text("Off: lidguard lives in the menu bar only.").font(.caption).foregroundStyle(.secondary)
             Toggle("Five minutes left notification", isOn: $model.fiveMinutesNotice)
+            FanControlRow()
             LabeledContent("Notifications") {
                 Button("Open Notifications settings") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
@@ -75,6 +77,36 @@ private struct GeneralTab: View {
                 model.actionNote = "That is not an executable file at a plain path."
             }
         }
+    }
+}
+
+/// Fan control: off by default, the README's warning in one line, and `lidguard config FAN_CONTROL 1|0` behind the
+/// switch (no prompt with passwordless on, one administrator dialog otherwise).
+private struct FanControlRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var busy = false
+
+    var body: some View {
+        let fans = model.snapshot?.fans
+        let installed = model.snapshot?.guardInfo.installed == true
+        let possible = installed && (fans?.supported ?? false) && !(fans?.fans.isEmpty ?? true)
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(Copy.Fans.controlSwitch, isOn: Binding(get: { model.fanControlOn }, set: { on in
+                busy = true
+                Task {
+                    await model.setFanControl(on)
+                    busy = false
+                }
+            }))
+            .disabled(!possible || busy || model.fixturePath != nil)
+            Text(Copy.Fans.controlWarning).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !installed {
+                Text("Install the guard first: it is the guard that holds and returns the fans.").font(.caption).foregroundStyle(.secondary)
+            } else if !possible {
+                Text(fans?.fans.isEmpty ?? true ? Copy.Fans.noFans : Copy.Fans.unsupported).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -13,6 +13,9 @@
 #                           the readings the guard recorded: a summary and sparklines, or lidguard-history/1
 #   lidguard fan            the fans: speed, range, mode, and whether lidguard holds them
 #   lidguard fan RPM|auto   hold every fan at RPM for FAN_HOLD_MINUTES (needs FAN_CONTROL=1), or give them back
+#   lidguard config         the settings in force, KEY=value, from /etc/lidguard.conf or the defaults
+#   lidguard config KEY VALUE   set one (FAN_CONTROL 1 allows lidguard fan RPM); creates /etc/lidguard.conf when it is
+#                           missing, refuses an unknown key or a value outside its range
 #   lidguard kick           one guard pass now, and what it logged
 #   lidguard passwordless on|off   let your account run the root guard through sudo without a password, or stop it
 #   lidguard uninstall      removes the guard and switches lid-closed running off
@@ -88,7 +91,8 @@ TRUST_UID=${LIDGUARD_TRUST_UID:-0}
 
 usage() {
   echo "usage: lidguard install [--passwordless] | on [DURATION] | off | status [--json] | kick" >&2
-  echo "       | history [--json] [--since D] [--step S] | fan [RPM|auto] | passwordless on|off | uninstall | version" >&2
+  echo "       | history [--json] [--since D] [--step S] | fan [RPM|auto] | config [KEY VALUE] | passwordless on|off" >&2
+  echo "       | uninstall | version" >&2
   echo "       DURATION: 90m, 2h or 1h30m (lid-closed running ends by itself after it)" >&2
   echo "       D: 90m, 24h, 7d (up to 30d); S: raw, 1m, 5m, 15m or 1h" >&2
   exit 64
@@ -1118,11 +1122,32 @@ do_fan() {
       if [ "$(spec_value FAN_CONTROL 0)" = 1 ]; then
         echo "control: on (lidguard fan RPM holds them for $(spec_value FAN_HOLD_MINUTES 30) min; lidguard fan auto gives them back)"
       else
-        echo "control: off (set FAN_CONTROL=1 in $CONF to allow lidguard fan RPM; read the README's fan section first)"
+        echo "control: off (read the README's fan section first, then: lidguard config FAN_CONTROL 1)"
       fi
       ;;
     *) echo "control: unsupported on this Mac (its SMC lacks the keys a fan write needs)" ;;
   esac
+}
+
+# lidguard config: the settings in force. lidguard config KEY VALUE: set one, through the guard's config-set as root
+# (no prompt with passwordless on). The key and value are checked here for shape and by the guard for meaning.
+do_config() {
+  if [ $# -eq 0 ]; then
+    [ -x "$GUARD" ] || die "the guard is not installed; run: lidguard install"
+    "$GUARD" config
+    return $?
+  fi
+  local key=$1 value=$2
+  case "$key" in
+    '' | *[!A-Z_]*) echo "lidguard: '$key' is not a setting; see lidguard config for the list" >&2; exit 64 ;;
+  esac
+  [ "${#key}" -le 40 ] || { echo "lidguard: '$key' is not a setting" >&2; exit 64; }
+  case "$value" in
+    '' | *[!0-9]*) echo "lidguard: '$value' is not a whole number" >&2; exit 64 ;;
+  esac
+  [ "${#value}" -le 5 ] || { echo "lidguard: '$value' is out of range" >&2; exit 64; }
+  [ -x "$GUARD" ] || die "the guard is not installed; run: lidguard install"
+  guard_root config-set "$key" "$value"
 }
 
 case "${1:-status}" in
@@ -1145,6 +1170,13 @@ case "${1:-status}" in
     ;;
   history) shift; do_history "$@" ;;
   fan) [ $# -le 2 ] || usage; do_fan "${2:-}" ;;
+  config)
+    case $# in
+      1) do_config ;;
+      3) do_config "$2" "$3" ;;
+      *) usage ;;
+    esac
+    ;;
   kick) [ $# -eq 1 ] || usage; do_kick ;;
   passwordless) [ $# -eq 2 ] || usage; do_passwordless "$2" ;;
   version | --version) echo "lidguard $LIDGUARD_VERSION" ;;

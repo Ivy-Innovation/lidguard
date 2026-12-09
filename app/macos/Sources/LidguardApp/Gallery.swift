@@ -145,6 +145,16 @@ enum Gallery {
         .padding(14)
         write(tiles.background(Color(white: 0.85)), dark: false, to: dir.appendingPathComponent("dock-tiles.png"))
         if let png = AppIconDrawing.png(pixels: 1024) { try? png.write(to: dir.appendingPathComponent("app-icon-1024.png")) }
+        // Settings, each tab, from the timed fixture (fan control off in the config, on a Mac that supports it)
+        let settingsModel = AppModel()
+        settingsModel.inject(base(timer))
+        for tab in ["general", "thresholds", "guard", "about"] {
+            settingsModel.settingsTab = tab
+            for dark in [false, true] {
+                write(SettingsView().environment(settingsModel).background(dark ? Color(white: 0.16) : Color(white: 0.95)), dark: dark,
+                      to: dir.appendingPathComponent("settings-\(tab)-\(dark ? "dark" : "light").png"))
+            }
+        }
         if let h = weekSeries() {
             let model = AppModel()
             model.inject(base())

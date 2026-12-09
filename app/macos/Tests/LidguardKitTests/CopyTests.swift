@@ -103,6 +103,7 @@ final class CopyTests: XCTestCase {
     func testCopyRules() {
         var all: [String] = [Copy.safetyLine, Copy.offFailedTodo, Copy.quitHelpWhileOn, Copy.refusedHeader, Copy.offTitle,
                              Copy.Fans.unsupported, Copy.Fans.noFans, Copy.Fans.controlOff, Copy.Fans.returnsNote, Copy.Fans.oneControl,
+                             Copy.Fans.controlSwitch, Copy.Fans.controlWarning, Copy.Fans.controlDone, Copy.Fans.controlUndone, Copy.Fans.turnOn,
                              Copy.History.empty, Copy.History.unavailable]
         for (_, v) in Copy.states { all += [v.header, v.second] }
         for (_, e) in Copy.reasons { all += [e.short, e.reason, e.todo].compactMap { $0 } }

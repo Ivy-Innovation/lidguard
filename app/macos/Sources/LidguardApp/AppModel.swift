@@ -497,11 +497,24 @@ final class AppModel {
     }
 
     func applyThresholds(_ changes: [(String, Int)]) async {
-        guard let argv = try? Argv.configSet(changes) else {
+        guard let calls = try? Argv.configSet(changes, hotNow: snapshot?.thresholds.entries["BATTERY_HOT_C"]?.value) else {
             actionNote = "A value is outside what lidguard accepts."
             return
         }
-        await upkeep(argv, done: "Applied. The guard reads them at its next pass.")
+        // one call per setting; the first that fails stops the rest and says why
+        for (i, argv) in calls.enumerated() {
+            let last = i == calls.count - 1
+            await upkeep(argv, done: last ? "Applied. The guard reads them at its next pass." : "")
+            if !last, actionNote != "" { return }
+        }
+    }
+
+    /// Fan control is on when the config in force says FAN_CONTROL=1.
+    var fanControlOn: Bool { snapshot?.thresholds.entries["FAN_CONTROL"]?.value == 1 }
+
+    /// `lidguard config FAN_CONTROL 1|0`: no prompt with passwordless on, one administrator dialog otherwise.
+    func setFanControl(_ on: Bool) async {
+        await upkeep(Argv.fanControl(on), done: on ? Copy.Fans.controlDone : Copy.Fans.controlUndone)
     }
 
     func turnOnPasswordless() async {
@@ -570,6 +583,14 @@ final class AppModel {
     }
 
     // MARK: windows and system panes
+
+    /// The Settings tab shown: General, Thresholds, Guard or About.
+    var settingsTab = "general"
+
+    func openSettings(tab: String) {
+        settingsTab = tab
+        openSettings()
+    }
 
     func openSettings() {
         NSApp.activate(ignoringOtherApps: true)

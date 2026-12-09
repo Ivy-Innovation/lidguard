@@ -403,6 +403,17 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(v.lengths.map(\.disabled), [false, false, true, false])
     }
 
+    /// Fan control off in the config on a Mac that supports it: the menu offers the switch in Settings; unsupported
+    /// or already on, it does not.
+    func testFanControlOffLinksToTheSwitch() {
+        let fans = [Fan(id: 0, name: "Left", rpm: 1499, min: 1499, max: 5348)]
+        XCTAssertEqual(Fold.fansView(FanReport(supported: true, enabled: false, fans: fans))?.canTurnOn, true)
+        XCTAssertEqual(Fold.fansView(FanReport(supported: true, enabled: false, fans: fans))?.note, Copy.Fans.controlOff)
+        XCTAssertEqual(Fold.fansView(FanReport(supported: false, enabled: false, fans: fans))?.canTurnOn, false)
+        XCTAssertEqual(Fold.fansView(FanReport(supported: true, enabled: true, fans: fans))?.canTurnOn, false)
+        XCTAssertEqual(Fold.fansView(FanReport(supported: true, enabled: false, fans: []))?.canTurnOn, false)
+    }
+
     func testFans() throws {
         let on = fold(Snapshot(status: try Fixture.status("status-on-timed")), now: at("2026-12-08T10:15:04Z"))
         let fans = try XCTUnwrap(on.fans)
