@@ -1,0 +1,5 @@
+The fonts in this folder are subsets served by Google Fonts and are licensed under the SIL Open Font License 1.1
+(https://openfontlicense.org):
+
+- IBM Plex Sans and IBM Plex Mono, copyright IBM Corp.
+- Pixelify Sans, copyright The Pixelify Sans Project Authors.
