@@ -2,6 +2,16 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- The `lidguard-app` cask no longer runs `lidguard uninstall` in its `uninstall` stanza, which Homebrew also runs on `brew upgrade`: upgrading or uninstalling the app now leaves the guard installed. `brew uninstall --zap --cask lidguard-app` removes the guard. A test checks that only `zap` calls `lidguard uninstall`.
+
+### Added
+
+- `CONTRIBUTING.md`, and a link to the release's disk image in the README.
+
 ## 0.2.0 (2026-12-08)
 
 Thermal history, a JSON contract for programs that drive lidguard, opt-in fan control, and a menu-bar app.

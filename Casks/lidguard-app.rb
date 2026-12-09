@@ -18,11 +18,11 @@ cask "lidguard-app" do
 
   app "lidguard.app"
 
-  # Uninstalling the app also removes the guard, in the safe direction: `lidguard uninstall` switches lid-closed
-  # running off, gives the fans back and removes the LaunchDaemons. It runs only if the lidguard command is still
-  # there, and a failure never blocks the uninstall (the reset job enables sleep again whenever the guard is gone).
-  # Homebrew runs these steps on `brew upgrade` too, so after upgrading the app, run `sudo lidguard install` again
-  # (the app's first-run window offers it).
+  # Removing or upgrading the app leaves the guard alone. The guard belongs to the lidguard formula and
+  # `sudo lidguard install`, and Homebrew runs a cask's `uninstall` steps on `brew upgrade` as well as on
+  # `brew uninstall`, so nothing here may switch lid-closed running off or remove the LaunchDaemons. On an upgrade the
+  # login item is unregistered with the old copy (switch "Open at login" on again in Settings), the app quits, and
+  # Homebrew opens the new one.
   uninstall early_script: {
               executable:   "/bin/sh",
               args:         [
@@ -32,23 +32,27 @@ cask "lidguard-app" do
               ],
               must_succeed: false,
             },
-            quit:         "io.ivy.lidguard.app",
-            script:       {
-              executable:   "/bin/sh",
-              args:         [
-                "-c",
-                "for c in #{HOMEBREW_PREFIX}/bin/lidguard /usr/local/bin/lidguard; do " \
-                "if [ -x \"$c\" ]; then exec \"$c\" uninstall; fi; done; exit 0",
-              ],
-              sudo:         true,
-              must_succeed: false,
-            }
+            quit:         "io.ivy.lidguard.app"
 
-  zap trash: [
-    "~/Library/Caches/io.ivy.lidguard.app",
-    "~/Library/HTTPStorages/io.ivy.lidguard.app",
-    "~/Library/Preferences/io.ivy.lidguard.app.fixture.plist",
-    "~/Library/Preferences/io.ivy.lidguard.app.plist",
-    "~/Library/Saved Application State/io.ivy.lidguard.app.savedState",
-  ]
+  # `brew uninstall --zap --cask lidguard-app` is the one that removes everything: it also runs `lidguard uninstall`,
+  # which switches lid-closed running off, gives the fans back and removes the guard and both LaunchDaemons. Homebrew
+  # never runs `zap` on an upgrade. It runs only if the lidguard command is still there, and a failure never blocks
+  # the zap (the reset job enables sleep again whenever the guard is gone).
+  zap script: {
+        executable:   "/bin/sh",
+        args:         [
+          "-c",
+          "for c in #{HOMEBREW_PREFIX}/bin/lidguard /usr/local/bin/lidguard; do " \
+          "if [ -x \"$c\" ]; then exec \"$c\" uninstall; fi; done; exit 0",
+        ],
+        sudo:         true,
+        must_succeed: false,
+      },
+      trash:  [
+        "~/Library/Caches/io.ivy.lidguard.app",
+        "~/Library/HTTPStorages/io.ivy.lidguard.app",
+        "~/Library/Preferences/io.ivy.lidguard.app.fixture.plist",
+        "~/Library/Preferences/io.ivy.lidguard.app.plist",
+        "~/Library/Saved Application State/io.ivy.lidguard.app.savedState",
+      ]
 end

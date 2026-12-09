@@ -45,7 +45,9 @@ The repository is its own tap: the formula is `Formula/lidguard.rb` and the menu
 brew install --cask lidguard-app      # also installs the lidguard formula
 ```
 
-`lidguard.app` puts lidguard in the menu bar: what closing the lid would do now, the guard's latest readings, the last hour of them, the fans, and switching on for 1 h, 2 h, 8 h or until you switch it off. It is a thin client of the `lidguard` command and decides nothing itself; if the app quits or is deleted, the guard keeps working as before. Its first run offers to install the guard. It needs macOS 14 or later, is signed with a Developer ID and notarised, and the release also has it as a zip and a disk image. `brew uninstall --cask lidguard-app` quits the app, removes its login item and runs `lidguard uninstall` (which switches lid-closed running off and removes the guard); `brew uninstall --zap --cask lidguard-app` also removes its preferences. See [app/README.md](app/README.md) for building it.
+Without Homebrew, download `lidguard-app-VERSION.dmg` from the [latest release](https://github.com/Ivy-Innovation/lidguard/releases/latest), drag `lidguard.app` to Applications, and install the `lidguard` command as above (the app needs it).
+
+`lidguard.app` puts lidguard in the menu bar: what closing the lid would do now, the guard's latest readings, the last hour of them, the fans, and switching on for 1 h, 2 h, 8 h or until you switch it off. It is a thin client of the `lidguard` command and decides nothing itself; if the app quits or is deleted, the guard keeps working as before. Its first run offers to install the guard. It needs macOS 14 or later, is signed with a Developer ID and notarised, and the release also has it as a zip and a disk image. `brew upgrade` and `brew uninstall --cask lidguard-app` quit the app and remove its login item, and leave the guard as it is: it belongs to the formula and `sudo lidguard install`. `brew uninstall --zap --cask lidguard-app` also runs `lidguard uninstall` (which switches lid-closed running off and removes the guard) and removes the app's preferences. See [app/README.md](app/README.md) for building it.
 
 ### From a checkout
 
