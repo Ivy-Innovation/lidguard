@@ -6,7 +6,10 @@ d=${FAKE_DIR:?FAKE_DIR is not set}
 case "${1:-}" in
   asuser) echo "launchctl asuser $2" >>"$d/actions"; shift 2; exec "$@" ;;
   print) [ -e "$d/launchctl-loaded" ] || exit 113; printf '%s = {\n\tstate = running\n\tpid = 4242\n}\n' "$2" ;;
-  bootstrap) echo "launchctl $*" >>"$d/actions"; [ -e "$d/fail-bootstrap" ] && exit 5; touch "$d/launchctl-loaded" ;;
+  bootstrap) echo "launchctl $*" >>"$d/actions"; [ -e "$d/fail-bootstrap" ] && exit 5
+    # once: launchd still tearing down the job a bootout just removed, as a real install over a running guard can see
+    if [ -e "$d/fail-bootstrap-once" ]; then rm -f "$d/fail-bootstrap-once"; echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+    touch "$d/launchctl-loaded" ;;
   bootout) echo "launchctl $*" >>"$d/actions"; [ -e "$d/launchctl-loaded" ] || exit 3; rm -f "$d/launchctl-loaded" ;;
   *) exit 64 ;;
 esac

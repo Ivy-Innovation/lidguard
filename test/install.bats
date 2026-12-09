@@ -140,6 +140,16 @@ run_job() {
   [[ "$output" == *"launchctl could not load"* ]]
 }
 
+@test "install over a running guard retries a bootstrap launchd refuses once (Bootstrap failed: 5)" {
+  touch "$FAKE_DIR/fail-bootstrap-once"
+  run "$CLI" install
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"trying again"* ]]
+  [ "$(grep -c "launchctl bootstrap system $LIDGUARD_PLIST" "$FAKE_DIR/actions")" -eq 2 ]
+  grep -q "^sleep " "$FAKE_DIR/sleeps"
+  [ -e "$FAKE_DIR/launchctl-loaded" ]
+}
+
 @test "the reset job does nothing while the guard and its plist are in place" {
   run "$CLI" install
   reads pm=sleep-disabled

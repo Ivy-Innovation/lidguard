@@ -25,9 +25,9 @@ install_it() {
 
 @test "version" {
   run "$CLI" version
-  [ "$output" = "lidguard 0.2.1" ]
+  [ "$output" = "lidguard 0.2.2" ]
   run "$GUARD" version
-  [ "$output" = "lidguard-guard 0.2.1" ]
+  [ "$output" = "lidguard-guard 0.2.2" ]
 }
 
 @test "durations: 90m, 2h, 8h, 1h30m and 2m become seconds for the guard" {

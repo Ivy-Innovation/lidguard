@@ -241,7 +241,7 @@ private struct AboutTab: View {
         VStack(spacing: 8) {
             Image(nsImage: Images.appIcon(pixels: 256)).resizable().frame(width: 84, height: 84).accessibilityHidden(true)
             Text("lidguard").font(.system(size: 15, weight: .semibold))
-            Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.1") (MIT licence)")
+            Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.2") (MIT licence)")
                 .foregroundStyle(.secondary)
             Text(Copy.safetyLine).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
             Link("github.com/Ivy-Innovation/lidguard", destination: URL(string: Copy.tapURL)!)

@@ -27,12 +27,13 @@ export LC_ALL=C
 # The system's own tools only (a GNU stat or sed earlier in PATH would read differently).
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-LIDGUARD_VERSION=0.2.1
+LIDGUARD_VERSION=0.2.2
 LABEL=io.ivy.lidguard.guard
 RESET_LABEL=io.ivy.lidguard.reset
 
 PMSET=${LIDGUARD_PMSET:-/usr/bin/pmset}
 LAUNCHCTL=${LIDGUARD_LAUNCHCTL:-/bin/launchctl}
+SLEEP=${LIDGUARD_SLEEP:-/bin/sleep}
 SUDO=${LIDGUARD_SUDO:-/usr/bin/sudo}
 SYSADMINCTL=${LIDGUARD_SYSADMINCTL:-/usr/sbin/sysadminctl}
 GUARD=${LIDGUARD_GUARD:-/usr/local/libexec/lidguard-guard}
@@ -274,6 +275,18 @@ render_plist() {
 # package (a Homebrew uninstall, a deleted checkout) never leaves a root job pointing at a user-writable file. A second,
 # independent job ($RESET_LABEL) uses only /bin/sh and pmset: at boot and every 5 minutes it enables sleep again
 # whenever the guard or its plist is gone, so a half-removed lidguard cannot leave the Mac unable to sleep.
+# load_job PLIST: bootstrap a job. Right after a bootout, launchd can still be tearing the old job down and refuses with
+# "Bootstrap failed: 5: Input/output error"; that passes in a second or two, so try three times, 2 s apart.
+load_job() {
+  local tries=1
+  until as_root "$LAUNCHCTL" bootstrap system "$1"; do
+    [ "$tries" -lt 3 ] || return 1
+    tries=$((tries + 1))
+    echo "lidguard: launchctl could not load $1 yet; trying again in 2 s" >&2
+    "$SLEEP" 2
+  done
+}
+
 do_install() {
   local passwordless=${1:-} src smc_src="" template reset_template tmp tmp_reset
   src=$(source_guard) || die "cannot find lidguard-guard next to this script ($HERE/../libexec)"
@@ -311,8 +324,8 @@ do_install() {
   rm -f "$tmp" "$tmp_reset"
   as_root "$LAUNCHCTL" bootout "system/$LABEL" >/dev/null 2>&1 || true
   as_root "$LAUNCHCTL" bootout "system/$RESET_LABEL" >/dev/null 2>&1 || true
-  as_root "$LAUNCHCTL" bootstrap system "$PLIST" || die "launchctl could not load $PLIST"
-  as_root "$LAUNCHCTL" bootstrap system "$RESET_PLIST" || die "launchctl could not load $RESET_PLIST"
+  load_job "$PLIST" || die "launchctl could not load $PLIST"
+  load_job "$RESET_PLIST" || die "launchctl could not load $RESET_PLIST"
   echo "lidguard: guard installed at $GUARD, a pass every $(config_value INTERVAL_SECONDS 30) s from boot; log $LOG"
   if [ "$passwordless" = 1 ]; then do_passwordless on; fi
 }
