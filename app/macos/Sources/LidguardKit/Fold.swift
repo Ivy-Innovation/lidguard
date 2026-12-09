@@ -314,6 +314,8 @@ public enum Fold {
                 v.header = Copy.states["on.lid-closed"]!.header
                 v.second = Copy.states["on.lid-closed"]!.second
             }
+            // a reading running warm puts its badge on the guard; heat first, then the battery
+            if let kind = warning(s.readings, t) { v.glyph = GlyphSpec(kind: kind) }
         } else if s.sleepDisabled == true {
             // sleep reads disabled with lidguard off: a switch-off that did not hold, or something else
             if let off = s.lastOff, now.timeIntervalSince(off.at) < offFailedWindow, off.reason != "reset" {
@@ -384,6 +386,11 @@ public enum Fold {
             }
         }
 
+        // after a switch-off for heat, once it has been seen: the guard cools until the reading is under its warm mark
+        if [.off, .refused, .timerEnded].contains(v.key), cooling(s, now: now) {
+            v.glyph = GlyphSpec(kind: .cooling)
+        }
+
         // the guard's heartbeat: stale whatever the state, since it is the guard that keeps lid-closed running safe
         if let hb = s.heartbeat, now.timeIntervalSince(hb) > staleAfter, v.key != .offFailed {
             let age = Format.age(now.timeIntervalSince(hb))
@@ -451,6 +458,38 @@ public enum Fold {
         v.second = copy.second
         v.toggle = Toggle(on: false, disabled: true, hint: nil)
         v.lengths = lengthRows(active: nil, disabled: true, working: nil, maxHours: 12)
+    }
+
+    // MARK: warnings and cooling
+
+    /// The warning a reading gives while on, before any rule trips: thermal pressure in the warm or hot band (Moderate,
+    /// or Heavy before its time is up) first, then the battery's temperature or its charge on battery.
+    public static func warning(_ r: Readings, _ t: Thresholds) -> GlyphKind? {
+        func running(_ b: Band?) -> Bool { b == .warm || b == .hot }
+        if running(Bands.thermal(r.thermal)) { return .heatWarning }
+        if running(Bands.batteryTemp(r.batteryTemp, t)) || running(Bands.charge(r.charge, power: r.power, t)) { return .batteryWarning }
+        return nil
+    }
+
+    /// The switch-offs for heat, after which the guard shows it is cooling.
+    public static let coolingReasons: Set<String> = ["thermal-critical", "thermal-heavy", "battery-hot", "battery-warm", "lid-warming"]
+    /// A switch-off older than this is history, whatever the readings say now.
+    public static let coolingWindow: TimeInterval = 2 * 3600
+
+    /// Off after a switch-off for heat, while the reading behind it is still at or over its warm mark: thermal pressure
+    /// still Moderate or worse, or the battery still at BATTERY_WARM_C or more.
+    public static func cooling(_ s: Snapshot, now: Date) -> Bool {
+        guard !s.on, let off = s.lastOff, coolingReasons.contains(off.reason), now.timeIntervalSince(off.at) < coolingWindow else {
+            return false
+        }
+        switch off.reason {
+        case "thermal-critical", "thermal-heavy":
+            let band = Bands.thermal(s.readings.thermal)
+            return band == .warm || band == .hot
+        default:
+            guard let c = s.readings.batteryTemp.value else { return false }
+            return c >= Double(s.thresholds["BATTERY_WARM_C"])
+        }
     }
 
     // MARK: rows
@@ -630,6 +669,17 @@ public enum Fold {
         }
         if v.key == .tripped {
             s += ", " + Format.spoken(v.second).lowercased()
+        }
+        switch v.glyph.kind {
+        case .heatWarning: s += ", thermal pressure warm"
+        case .batteryWarning:
+            if case .document(let snap) = input.read, let b = Bands.batteryTemp(snap.readings.batteryTemp, snap.thresholds), b == .warm || b == .hot {
+                s += ", battery warm"
+            } else {
+                s += ", charge low"
+            }
+        case .cooling: s += ", cooling down"
+        default: break
         }
         return s
     }

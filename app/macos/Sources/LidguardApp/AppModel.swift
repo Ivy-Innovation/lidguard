@@ -52,6 +52,14 @@ final class AppModel {
         get { access(keyPath: \.defaultLengthHours); return defaults.object(forKey: "defaultLengthHours") as? Int ?? 2 }
         set { withMutation(keyPath: \.defaultLengthHours) { defaults.set(newValue, forKey: "defaultLengthHours") } }
     }
+    /// How the menu-bar glyph moves: warnings only by default.
+    var glyphAnimation: GlyphAnimation.Policy {
+        get {
+            access(keyPath: \.glyphAnimation)
+            return defaults.string(forKey: "glyphAnimation").flatMap(GlyphAnimation.Policy.init(rawValue:)) ?? .warningsOnly
+        }
+        set { withMutation(keyPath: \.glyphAnimation) { defaults.set(newValue.rawValue, forKey: "glyphAnimation") } }
+    }
     var fiveMinutesNotice: Bool {
         get { access(keyPath: \.fiveMinutesNotice); return defaults.bool(forKey: "fiveMinutesNotice") }
         set { withMutation(keyPath: \.fiveMinutesNotice) { defaults.set(newValue, forKey: "fiveMinutesNotice") } }
@@ -84,6 +92,44 @@ final class AppModel {
     }
 
     // MARK: life
+
+    // MARK: the glyph's frame clock
+
+    /// The beat of the menu-bar animation; it only advances while the glyph moves and the display is awake.
+    private(set) var beat = 0
+    @ObservationIgnored private var frameTask: Task<Void, Never>?
+    @ObservationIgnored private var displayAsleep = false
+
+    /// The glyph to draw now: its still frame, or the frame of this beat when it moves.
+    func shownGlyph(_ g: GlyphSpec) -> GlyphSpec {
+        GlyphAnimation.frame(g, beat: beat, policy: glyphAnimation,
+                             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    private var glyphMoves: Bool {
+        GlyphAnimation.animates(view.glyph.kind, policy: glyphAnimation,
+                                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) && view.glyph.opacity == 1
+    }
+
+    /// Swaps whole frames at two a second while the glyph moves; otherwise it checks once a second and changes nothing,
+    /// and while the display sleeps (the lid closed, or the screen off) it draws nothing at all.
+    private func startFrameClock() {
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.displayAsleep = true }
+        }
+        ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.displayAsleep = false }
+        }
+        frameTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let moving = !self.displayAsleep && self.glyphMoves
+                try? await Task.sleep(for: .seconds(moving ? GlyphAnimation.beat : 1))
+                if moving { self.beat &+= 1 } else if self.beat != 0 { self.beat = 0 }
+            }
+        }
+    }
 
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
@@ -118,6 +164,7 @@ final class AppModel {
         }
         watchPowerSource()
         watchStateDirectory()
+        startFrameClock()
         notifier.onAction = { [weak self] action in
             MainActor.assumeIsolated { self?.notificationAction(action) }
         }

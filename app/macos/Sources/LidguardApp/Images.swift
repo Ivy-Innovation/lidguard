@@ -9,7 +9,7 @@ enum Images {
 
     /// A glyph at `points` square, as a template image.
     static func glyph(_ spec: GlyphSpec, points: CGFloat = 18) -> NSImage {
-        let key = "g-\(spec.kind.rawValue)-\(spec.fill)-\(spec.opacity)-\(points)"
+        let key = "g-\(spec.kind.rawValue)-\(spec.fill)-\(spec.opacity)-\(spec.frame)-\(points)"
         if let hit = cache[key] { return hit }
         let image = NSImage(size: NSSize(width: points, height: points), flipped: true) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -26,7 +26,7 @@ enum Images {
     /// The status item: the glyph, and in the timed state the time left beside it in SF Pro 13 pt with monospaced
     /// digits. One template image, so the system tints both.
     static func statusItem(_ spec: GlyphSpec, text: String?) -> NSImage {
-        let key = "s-\(spec.kind.rawValue)-\(spec.fill)-\(spec.opacity)-\(text ?? "")"
+        let key = "s-\(spec.kind.rawValue)-\(spec.fill)-\(spec.opacity)-\(spec.frame)-\(text ?? "")"
         if let hit = cache[key] { return hit }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]

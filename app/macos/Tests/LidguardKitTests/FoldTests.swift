@@ -107,10 +107,11 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(v.tile, .tripped)
         XCTAssertEqual(v.tileTint, .amber)
         XCTAssertEqual(v.accessibilityLabel, "lidguard, switched off at 14:32, battery at 45.3 degrees celsius")
-        // acknowledged: the exclamation mark goes, the event stays as a quiet line
+        // acknowledged: the exclamation mark goes, the event stays as a quiet line, and with the battery still over its
+        // warm mark the guard shows it is cooling
         let acked = fold(s, ack: at("2026-12-07T14:33:00Z"))
         XCTAssertEqual(acked.key, .off)
-        XCTAssertEqual(acked.glyph.kind, .off)
+        XCTAssertEqual(acked.glyph.kind, .cooling)
         XCTAssertEqual(acked.quiet, "Switched off at 14:32. Battery at 45.3 °C.")
     }
 

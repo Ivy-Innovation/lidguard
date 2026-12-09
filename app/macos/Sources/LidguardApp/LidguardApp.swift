@@ -48,7 +48,7 @@ private struct StatusLabel: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let v = model.view
-        Image(nsImage: Images.statusItem(v.glyph, text: v.barText))
+        Image(nsImage: Images.statusItem(model.shownGlyph(v.glyph), text: v.barText))
             .accessibilityLabel(v.accessibilityLabel)
     }
 }
