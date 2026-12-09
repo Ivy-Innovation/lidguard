@@ -34,7 +34,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define LIDGUARD_SMC_VERSION "0.2.0"
+#define LIDGUARD_SMC_VERSION "0.2.1"
 
 #define KERNEL_INDEX_SMC 2
 #define SMC_CMD_READ_BYTES 5

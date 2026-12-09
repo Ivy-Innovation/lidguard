@@ -27,7 +27,7 @@ export LC_ALL=C
 # The system's own tools only (a GNU stat or sed earlier in PATH would read differently).
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-LIDGUARD_VERSION=0.2.0
+LIDGUARD_VERSION=0.2.1
 LABEL=io.ivy.lidguard.guard
 RESET_LABEL=io.ivy.lidguard.reset
 

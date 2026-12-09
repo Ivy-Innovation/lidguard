@@ -2,7 +2,9 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.1 (2026-12-09)
+
+The first public release. It replaces 0.2.0, which was withdrawn before the repository was published.
 
 ### Changed
 
