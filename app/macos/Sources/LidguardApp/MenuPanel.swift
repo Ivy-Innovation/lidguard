@@ -330,6 +330,10 @@ private struct FansSection: View {
             Text(Copy.fill(fans.note, ["minutes": "\(model.snapshot?.thresholds.entries["FAN_HOLD_MINUTES"]?.value ?? 30) min"]))
                 .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
                 .fixedSize(horizontal: false, vertical: true)
+            if fans.canTurnOn {
+                Button(Copy.Fans.turnOn) { model.openSettings(tab: "general") }
+                    .buttonStyle(.link).font(.system(size: 11)).padding(.top, 2)
+            }
         }
         .onAppear { if !edited { rpm = Double(model.snapshot?.heldFans?.rpm ?? range?.lowerBound ?? 0) } }
     }

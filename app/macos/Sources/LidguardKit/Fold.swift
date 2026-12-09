@@ -164,6 +164,8 @@ public struct FanRow: Equatable, Sendable {
 public struct FansView: Equatable, Sendable {
     public var rows: [FanRow]
     public var controllable: Bool
+    /// Fan control is possible on this Mac but off in the config: the menu offers the switch in Settings.
+    public var canTurnOn: Bool = false
     /// Why there is no control, or the guard's promise to return fans to Automatic.
     public var note: String
 }
@@ -547,7 +549,8 @@ public enum Fold {
         } else {
             note = Copy.Fans.returnsNote
         }
-        return FansView(rows: rows, controllable: report.controllable && !report.fans.isEmpty, note: note)
+        return FansView(rows: rows, controllable: report.controllable && !report.fans.isEmpty,
+                        canTurnOn: report.supported && !report.enabled && !report.fans.isEmpty, note: note)
     }
 
     // MARK: refusals predicted from the readings

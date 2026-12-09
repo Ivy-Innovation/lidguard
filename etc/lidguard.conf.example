@@ -1,4 +1,5 @@
-# /etc/lidguard.conf: copy this file there (owned by root, mode 644) and change what you need.
+# /etc/lidguard.conf: `sudo lidguard config KEY VALUE` writes it (owned by root, mode 644), starting from this text
+# when it is missing; or copy this file there and change what you need.
 # Each line is KEY=whole number. Anything else, or a value outside its range, is logged and the default is used.
 # The guard reads the file on every pass, so a change applies within one interval.
 

@@ -93,7 +93,16 @@ final class ArgvTests: XCTestCase {
         XCTAssertEqual(try Argv.fan(rpm: 3000), ["fan", "3000"])
         XCTAssertEqual(Argv.fanAuto, ["fan", "auto"])
         XCTAssertEqual(try Argv.history(since: "24h", step: "5m"), ["history", "--json", "--since", "24h", "--step", "5m"])
-        XCTAssertEqual(try Argv.configSet([("BATTERY_HOT_C", 44), ("MAX_HOURS", 8)]), ["config", "set", "BATTERY_HOT_C=44", "MAX_HOURS=8"])
+        XCTAssertEqual(try Argv.configSet([("MAX_HOURS", 8), ("BATTERY_HOT_C", 44)]),
+                       [["config", "BATTERY_HOT_C", "44"], ["config", "MAX_HOURS", "8"]])
+        XCTAssertEqual(try Argv.config("FAN_CONTROL", 1), ["config", "FAN_CONTROL", "1"])
+        XCTAssertEqual(Argv.fanControl(true), ["config", "FAN_CONTROL", "1"])
+        XCTAssertEqual(Argv.fanControl(false), ["config", "FAN_CONTROL", "0"])
+        // the warm mark stays below the hot one at every step: the hot mark first when it rises, last when it falls
+        XCTAssertEqual(try Argv.configSet([("BATTERY_WARM_C", 46), ("BATTERY_HOT_C", 48)], hotNow: 45).map { $0[1] },
+                       ["BATTERY_HOT_C", "BATTERY_WARM_C"])
+        XCTAssertEqual(try Argv.configSet([("BATTERY_WARM_C", 38), ("BATTERY_HOT_C", 40)], hotNow: 45).map { $0[1] },
+                       ["BATTERY_WARM_C", "BATTERY_HOT_C"])
         XCTAssertEqual(Argv.install(passwordless: true), ["install", "--passwordless"])
         XCTAssertEqual(Argv.passwordless(false), ["passwordless", "off"])
     }
@@ -105,7 +114,10 @@ final class ArgvTests: XCTestCase {
         XCTAssertThrowsError(try Argv.history(since: "1h; rm", step: "raw"))
         XCTAssertThrowsError(try Argv.history(since: "1h", step: "2m"))
         XCTAssertThrowsError(try Argv.configSet([]))
-        XCTAssertThrowsError(try Argv.configSet(Array(repeating: ("NOTIFY", 1), count: 13)))
+        XCTAssertThrowsError(try Argv.configSet(Array(repeating: ("NOTIFY", 1), count: 21)))
+        XCTAssertThrowsError(try Argv.config("FAN_CONTROL", 100_000))
+        XCTAssertThrowsError(try Argv.config("FAN CONTROL", 1))
+        XCTAssertThrowsError(try Argv.config("", 1))
         XCTAssertThrowsError(try Argv.configSet([("battery_hot_c", 44)]))
         XCTAssertThrowsError(try Argv.configSet([("A=B", 1)]))
         XCTAssertThrowsError(try Argv.configSet([("NOTIFY", -1)]))
