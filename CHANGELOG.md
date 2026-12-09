@@ -10,6 +10,7 @@ All notable changes to lidguard are recorded here. The format follows [Keep a Ch
 
 ### Fixed
 
+- Install instructions and the app's copied command include `brew trust ivy-innovation/lidguard`: Homebrew 7 and later refuse to load a formula or cask from a tap nobody has trusted.
 - The first-run window copied `brew install Ivy-Innovation/lidguard/lidguard`, which cannot find this tap; it now copies the command that taps the repository by URL and installs the formula.
 
 ## 0.2.1 (2026-12-09)

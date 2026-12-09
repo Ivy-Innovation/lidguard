@@ -1,5 +1,6 @@
 # Homebrew cask for lidguard.app, the menu-bar app. The repository is its own tap:
 #   brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
+#   brew trust ivy-innovation/lidguard
 #   brew install --cask lidguard-app
 #
 # The app is a thin client of the lidguard command, so the cask depends on the formula. On a release, set version,

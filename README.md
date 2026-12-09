@@ -31,6 +31,7 @@ lidguard needs macOS and an account with admin rights. Installing the guard asks
 
 ```sh
 brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
+brew trust ivy-innovation/lidguard      # Homebrew 7 and later load a third-party tap only once you trust it
 brew install lidguard
 sudo lidguard install
 ```

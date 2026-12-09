@@ -314,7 +314,7 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(v.key, .cliMissing)
         XCTAssertEqual(v.header, "lidguard command not found")
         XCTAssertEqual(v.second, "Install it with Homebrew from the Ivy-Innovation/lidguard tap, then open this app again.")
-        XCTAssertEqual(v.alert?.buttons.first?.action, .copy("brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard && brew install lidguard"))
+        XCTAssertEqual(v.alert?.buttons.first?.action, .copy("brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard && brew trust ivy-innovation/lidguard && brew install lidguard"))
     }
 
     func testStatusUnreadable() {

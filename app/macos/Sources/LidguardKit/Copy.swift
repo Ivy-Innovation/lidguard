@@ -43,7 +43,7 @@ public enum Copy {
     public static let tap = "Ivy-Innovation/lidguard"
     public static let tapURL = "https://github.com/Ivy-Innovation/lidguard"
     /// The command that installs the lidguard formula from a fresh Homebrew.
-    public static let installCommand = "brew tap \(tap) \(tapURL) && brew install lidguard"
+    public static let installCommand = "brew tap \(tap) \(tapURL) && brew trust \(tap.lowercased()) && brew install lidguard"
 
     // MARK: switch-off reasons
 

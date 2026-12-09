@@ -6,6 +6,7 @@
 #
 # Users install with:
 #   brew tap Ivy-Innovation/lidguard https://github.com/Ivy-Innovation/lidguard
+#   brew trust ivy-innovation/lidguard
 #   brew install lidguard
 #   sudo lidguard install                  (or: sudo lidguard install --passwordless)
 # The menu-bar app is the lidguard-app cask in the same tap.
