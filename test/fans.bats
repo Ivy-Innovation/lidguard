@@ -398,7 +398,7 @@ not_held() {
   run "$smc"
   [ "$status" -eq 64 ]
   run "$smc" version
-  [ "$output" = "lidguard-smc 0.3.0" ]
+  [ "$output" = "lidguard-smc 0.3.1" ]
   run "$smc" set 0 auto
   [ "$status" -eq 2 ]
   [[ "$output" == *"setting a fan needs root"* ]]

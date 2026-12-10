@@ -29,20 +29,6 @@ class Lidguard < Formula
                                "etc/lidguard.conf.example"
   end
 
-  # Homebrew upgrades the command, never the guard's root-owned copy in /usr/local/libexec, and cannot run sudo. So
-  # after an upgrade it only says whether that copy is now an older release (reading its version needs no root).
-  def post_install
-    guard = Pathname("/usr/local/libexec/lidguard-guard")
-    return unless guard.executable?
-
-    installed = Utils.safe_popen_read(guard, "version")[/lidguard-guard (\S+)/, 1]
-    return if installed.nil? || installed == version.to_s
-
-    opoo "The lidguard guard is #{installed} and this lidguard is #{version}. Update the guard with:\n  sudo lidguard install"
-  rescue
-    nil
-  end
-
   def caveats
     <<~EOS
       lidguard needs its root guard before `lidguard on` works. Install it once:

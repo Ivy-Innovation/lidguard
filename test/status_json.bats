@@ -48,7 +48,7 @@ print(json.dumps(v))' "$SB/s.json" "$1"
   [ "$(field readings.thermal_pressure.status)" = '"no-data"' ]
   [ "$(field on)" = false ]
   [ "$(field schema)" = '"lidguard-status/1"' ]
-  [ "$(field version)" = '"0.3.0"' ]
+  [ "$(field version)" = '"0.3.1"' ]
   [ "$(field os.version)" = '"26.5.2"' ]
 }
 
@@ -63,7 +63,7 @@ print(json.dumps(v))' "$SB/s.json" "$1"
   [ "$(field guard.health)" = '"ok"' ]
   [ "$(field guard.loop)" = '"running"' ]
   [ "$(field guard.pid)" = 4242 ]
-  [ "$(field guard.version)" = '"0.3.0"' ]
+  [ "$(field guard.version)" = '"0.3.1"' ]
   [ "$(field guard.heartbeat)" = "\"$(date -u -r "$T0" '+%Y-%m-%dT%H:%M:%SZ')\"" ]
   [ "$(field guard.heartbeat_age_s)" = 12 ]
   [ "$(field readings.age_s)" = 12 ]

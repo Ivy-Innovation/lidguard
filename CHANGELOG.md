@@ -2,6 +2,12 @@
 
 All notable changes to lidguard are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## 0.3.1 (2026-12-10)
+
+### Fixed
+
+- `brew upgrade lidguard` updated the command but left the guard's root-owned copy on the old release, with nothing to say so. The CLI now warns on stderr, once per run (`status`, `on`, `off`, `kick`, `fan`, `config`), naming both releases and `sudo lidguard install`; the menu-bar app offers Update the guard, which reinstalls it with one admin password and keeps passwordless as it was; the formula's caveat, which Homebrew shows on every upgrade, says to reinstall the guard. Updating the guard always takes the password once: a guard that updated itself from files your account can write would let any program run as root.
+
 ## 0.3.0 (2026-12-10)
 
 ### Added

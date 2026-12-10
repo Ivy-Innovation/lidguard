@@ -64,6 +64,8 @@ brew install lidguard
 sudo lidguard install
 ```
 
+To upgrade, run `sudo lidguard install` after `brew upgrade lidguard`: Homebrew updates the command, not the guard's root-owned copy. `lidguard status` and the menu-bar app say when the two releases differ, and the app's Update the guard does it with one password.
+
 The menu-bar app, after the tap (it brings the formula with it, and its first run offers to install the guard):
 
 ```sh
