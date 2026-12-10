@@ -43,6 +43,9 @@ public enum Copy {
         "cooling.thermal": ("Off, cooling down", "Closing the lid sleeps the Mac. Switching on waits until thermal pressure is back to Nominal."),
     ]
 
+    /// Under "Update the guard…": the guard is another release than the command.
+    public static let guardVersionNote = "The guard is {guard} and lidguard is {version}. Updating asks for your admin password once."
+
     /// Added to the header while a reading runs warm.
     public static let runningWarm = ", running warm"
 
@@ -129,6 +132,7 @@ public enum Copy {
     // MARK: commands and headers
 
     public enum Command {
+        public static let updateGuard = "Update the guard…"
         public static let on1h = "Switch on for 1 h"
         public static let on2h = "Switch on for 2 h"
         public static let on8h = "Switch on for 8 h"

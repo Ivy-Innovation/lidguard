@@ -212,8 +212,11 @@ public struct GuardInfo: Equatable, Sendable {
     public var account: String?
     public var path: String
     public var loopRunning: Bool?
+    /// The installed guard's release (lidguard-guard version), when the status reports it.
+    public var version: String?
     public init(installed: Bool = true, resetJob: Bool = true, passwordless: Bool = true, account: String? = nil,
-                path: String = "/usr/local/libexec/lidguard-guard", loopRunning: Bool? = nil) {
+                path: String = "/usr/local/libexec/lidguard-guard", loopRunning: Bool? = nil, version: String? = nil) {
+        self.version = version
         self.installed = installed
         self.resetJob = resetJob
         self.passwordless = passwordless

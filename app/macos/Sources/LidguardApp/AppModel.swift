@@ -407,6 +407,8 @@ final class AppModel {
             openWindow?("first-run")
         case .repairGuard:
             Task { await upkeep(Argv.repair, done: "Guard repaired.") }
+        case .updateGuard:
+            Task { await updateGuard() }
         case .turnOnPasswordless:
             Task { await turnOnPasswordless() }
         case .openLockScreen:
@@ -533,6 +535,17 @@ final class AppModel {
         let r = await AdminDialog.run(cli: path, Argv.install(passwordless: passwordless))
         await refresh()
         return r.exit == 0
+    }
+
+    /// `lidguard install` over an older guard, through the administrator dialog (one password), keeping passwordless
+    /// as it was.
+    func updateGuard() async {
+        let passwordless = snapshot?.guardInfo.passwordless ?? false
+        if await install(passwordless: passwordless) {
+            actionNote = "The guard is updated."
+        } else {
+            actionNote = "The guard was not updated. Run `sudo lidguard install` in Terminal."
+        }
     }
 
     func uninstall() async {

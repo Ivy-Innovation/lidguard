@@ -394,7 +394,7 @@ extension Snapshot {
                   logPath: s.log,
                   guardInfo: GuardInfo(installed: s.guard.installed, resetJob: s.guard.reset_job == "loaded",
                                        passwordless: s.guard.passwordless.on, account: nil, path: s.guard.path,
-                                       loopRunning: s.guard.loop == "running"),
+                                       loopRunning: s.guard.loop == "running", version: s.guard.version),
                   fans: fanReport, intel: s.os.arch == "x86_64")
         self.passwordlessWorking = s.guard.passwordless.working
         self.heldFans = f.held.map { HeldFans(rpm: $0.rpm, until: $0.until) }

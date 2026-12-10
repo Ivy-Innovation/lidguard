@@ -445,6 +445,25 @@ status_history_line() {
   echo "history: since $(date -r "$oldest" '+%Y-%m-%d %H:%M'), $((bytes / 1024)) KB (lidguard history)"
 }
 
+# The installed guard's release, or empty without a guard. It runs as the user: `version` needs no root.
+guard_version() {
+  [ -x "$GUARD" ] || return 0
+  "$GUARD" version 2>/dev/null | sed -n 's/^lidguard-guard \([0-9][0-9.]*\)$/\1/p'
+}
+
+# A guard from another release than this command (Homebrew upgrades the command, not the root-owned copy of the guard
+# in /usr/local/libexec): say so on stderr, with the one command that updates it. Once per run.
+GUARD_VERSION_WARNED=""
+warn_guard_version() {
+  local gv
+  [ -z "$GUARD_VERSION_WARNED" ] || return 0
+  GUARD_VERSION_WARNED=1
+  guard_installed || return 0
+  gv=$(guard_version)
+  [ -n "$gv" ] && [ "$gv" != "$LIDGUARD_VERSION" ] || return 0
+  echo "lidguard: the guard is $gv and this lidguard is $LIDGUARD_VERSION; update the guard with: sudo lidguard install" >&2
+}
+
 do_status() {
   local sd mode="" deadline="" t
   sd=$(sleep_disabled)
@@ -1159,25 +1178,25 @@ case "${1:-status}" in
     esac
     ;;
   uninstall) do_uninstall ;;
-  on) [ $# -le 2 ] || usage; do_on "${2:-}" ;;
-  off) do_off ;;
+  on) [ $# -le 2 ] || usage; warn_guard_version; do_on "${2:-}" ;;
+  off) warn_guard_version; do_off ;;
   status)
     case "$#:${2:-}" in
-      0: | 1:) do_status ;;
+      0: | 1:) warn_guard_version; do_status ;;
       2:--json) status_json || exit $? ;;
       *) usage ;;
     esac
     ;;
   history) shift; do_history "$@" ;;
-  fan) [ $# -le 2 ] || usage; do_fan "${2:-}" ;;
+  fan) [ $# -le 2 ] || usage; warn_guard_version; do_fan "${2:-}" ;;
   config)
     case $# in
       1) do_config ;;
-      3) do_config "$2" "$3" ;;
+      3) warn_guard_version; do_config "$2" "$3" ;;
       *) usage ;;
     esac
     ;;
-  kick) [ $# -eq 1 ] || usage; do_kick ;;
+  kick) [ $# -eq 1 ] || usage; warn_guard_version; do_kick ;;
   passwordless) [ $# -eq 2 ] || usage; do_passwordless "$2" ;;
   version | --version) echo "lidguard $LIDGUARD_VERSION" ;;
   help | -h | --help) usage ;;

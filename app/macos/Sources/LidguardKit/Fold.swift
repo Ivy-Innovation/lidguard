@@ -34,6 +34,10 @@ public enum MenuAction: Equatable, Sendable {
     case switchOff
     case dismiss
     case installGuard
+    /// Put this release's guard in place over an older one: `lidguard install`, which always needs the admin password
+    /// once, since a guard that updated itself from files the user can write would be a way for any program to run as
+    /// root.
+    case updateGuard
     case repairGuard
     case turnOnPasswordless
     case openLockScreen
@@ -212,6 +216,8 @@ public struct MenuView: Equatable, Sendable {
     public var lengths: [LengthRow]
     public var offRow: Bool
     public var guardRow: (label: String, action: MenuAction)?
+    /// Why the guard row is there, when it is not obvious from the state (the guard is another release).
+    public var guardNote: String? = nil
     public var safety: Bool
     public var toggle: Toggle
     public var fans: FansView?
@@ -222,7 +228,7 @@ public struct MenuView: Equatable, Sendable {
             && a.second == b.second && a.quiet == b.quiet && a.alert == b.alert && a.readings == b.readings
             && a.readingsNote == b.readingsNote && a.checked == b.checked && a.stale == b.stale && a.blocked == b.blocked
             && a.lengths == b.lengths && a.offRow == b.offRow && a.guardRow?.label == b.guardRow?.label
-            && a.guardRow?.action == b.guardRow?.action && a.safety == b.safety && a.toggle == b.toggle && a.fans == b.fans
+            && a.guardRow?.action == b.guardRow?.action && a.guardNote == b.guardNote && a.safety == b.safety && a.toggle == b.toggle && a.fans == b.fans
             && a.accessibilityLabel == b.accessibilityLabel && a.tileTint == b.tileTint
     }
 }
@@ -416,6 +422,13 @@ public enum Fold {
             }
         }
 
+        // a guard from another release than the command (Homebrew upgraded the command only): offer to update it,
+        // unless the guard row already asks for something more urgent
+        if v.guardRow == nil, let note = guardVersionNote(s) {
+            v.guardRow = (Copy.Command.updateGuard, .updateGuard)
+            v.guardNote = note
+        }
+
         // after a switch-off for heat, once it has been seen: the guard cools until the reading is under its warm mark
         if [.off, .refused, .timerEnded].contains(v.key), cooling(s, now: now) {
             v.glyph = GlyphSpec(kind: .cooling)
@@ -439,6 +452,7 @@ public enum Fold {
             v.stale = true
             v.checked = "Checked \(age) ago by the guard"
             v.guardRow = (Copy.Command.repairGuard, .repairGuard)
+            v.guardNote = nil
             v.alert = nil
             v.barText = nil
         }
@@ -494,6 +508,14 @@ public enum Fold {
         v.second = copy.second
         v.toggle = Toggle(on: false, disabled: true, hint: nil)
         v.lengths = lengthRows(active: nil, disabled: true, working: nil, maxHours: 12)
+    }
+
+    // MARK: the guard's release
+
+    /// The note when the installed guard is another release than the lidguard command that printed the status.
+    public static func guardVersionNote(_ s: Snapshot) -> String? {
+        guard s.guardInfo.installed, let gv = s.guardInfo.version, !gv.isEmpty, gv != s.version else { return nil }
+        return Copy.fill(Copy.guardVersionNote, ["guard": gv, "version": s.version])
     }
 
     // MARK: warnings and cooling

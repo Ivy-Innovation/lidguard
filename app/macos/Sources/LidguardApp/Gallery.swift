@@ -70,6 +70,7 @@ enum Gallery {
                 s.readings = Readings(at: now.addingTimeInterval(-4), thermal: .ok(.nominal), batteryTemp: .ok(43.1), charge: .ok(58),
                                       power: .ok(.mains), lid: .ok(.open))
             }, ack: now)),
+            ("19-guard-older", doc(base { s in s.version = "0.3.1"; s.guardInfo.version = "0.3.0" })),
             ("16-fans-held", doc(base { s in
                 timer(&s)
                 s.fans = FanReport(supported: true, enabled: true,

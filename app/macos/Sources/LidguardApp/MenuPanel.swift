@@ -58,6 +58,10 @@ struct MenuPanel: View {
             if let guardRow = v.guardRow {
                 Separator()
                 SectionHeader(Copy.Section.guardSection)
+                if let note = v.guardNote {
+                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 2)
+                }
                 MenuRow(label: guardRow.label) { perform(guardRow.action) }
             }
             Separator()
