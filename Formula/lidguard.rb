@@ -13,8 +13,8 @@
 class Lidguard < Formula
   desc "Keep a MacBook running with the lid closed, watched by a root guard"
   homepage "https://github.com/Ivy-Innovation/lidguard"
-  url "https://github.com/Ivy-Innovation/lidguard/releases/download/v0.2.2/lidguard-0.2.2.tar.gz"
-  sha256 "9aa6ca1f62c26ffb1ec7e86df1d648680605e9889202416996eb346cab5a0f86"
+  url "https://github.com/Ivy-Innovation/lidguard/releases/download/v0.3.0/lidguard-0.3.0.tar.gz"
+  sha256 "97d6f03e76017b3d67fb1952a3727fc30a9cd82693b3c43a6f22f03ea3bcdd36"
   license "MIT"
 
   depends_on :macos
