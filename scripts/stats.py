@@ -173,7 +173,7 @@ KINDS = ["lidguard.dmg (latest link)", "App dmg, versioned", "App zip (cask)", "
 def downloads_by_day(snaps: dict) -> tuple:
     """Per-day downloads per asset, from the difference between consecutive snapshots."""
     days, base = [], {}
-    prev = None
+    prev = prev_day = None
     for day, snap in snaps.items():
         if prev is None:
             base = dict(snap["assets"])
@@ -183,8 +183,8 @@ def downloads_by_day(snaps: dict) -> tuple:
                 d = count - prev["assets"].get(key, 0)
                 if d > 0:
                     delta[key] = d
-            days.append((day, delta))
-        prev = snap
+            days.append((prev_day, delta))  # snapshots are taken early in the UTC day: credit the day before
+        prev, prev_day = snap, day
     return base, days
 
 
@@ -328,7 +328,7 @@ def page(args) -> int:
             ("Clones, 14 days", sum(c["count"] for c in last.get("clones", [])), "tap installs and brew update count here"),
         ]),
         '<section><h2>Downloads</h2>',
-        bars("Downloads per day, by asset", dl_series, "downloads", stacks=KINDS, colours=colours),
+        bars("Downloads per day, by asset (from one early-morning snapshot to the next)", dl_series, "downloads", stacks=KINDS, colours=colours),
         table(["Asset kind", "All time"], sorted(by_kind_total.items(), key=lambda r: -r[1])),
         "<details><summary>Per day, per asset</summary>" + table(["Day", "Release / asset", "Downloads"], dl_rows[::-1]) + "</details>",
         "<details><summary>All-time totals per asset</summary>" + table(["Release / asset", "Downloads"], sorted(last["assets"].items())) + "</details>",
