@@ -57,7 +57,9 @@ fn main() {
     let css_path = site.join("style.css");
     println!("cargo:rerun-if-changed={}", css_path.display());
     println!("cargo:rerun-if-changed={}", site.join("fonts").display());
-    let css = fs::read_to_string(&css_path).unwrap_or_else(|e| panic!("{}: {e}", css_path.display()));
+    // a Windows checkout may have CRLF line endings
+    let css =
+        fs::read_to_string(&css_path).unwrap_or_else(|e| panic!("{}: {e}", css_path.display())).replace("\r\n", "\n");
     let ui = here.join("ui");
     write_if_changed(&ui.join("tokens.css"), tokens(&css).as_bytes());
     let fonts = ui.join("fonts");
