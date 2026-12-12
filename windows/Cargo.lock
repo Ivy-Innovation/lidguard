@@ -1793,6 +1793,7 @@ dependencies = [
 name = "lidguard-sys"
 version = "0.0.1"
 dependencies = [
+ "lidguard-core",
  "windows-sys 0.61.2",
  "wmi",
 ]

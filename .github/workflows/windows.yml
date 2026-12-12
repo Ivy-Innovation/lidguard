@@ -69,7 +69,9 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Test
+      - name: Test (the write-path tests change the runner's power plan and put it back)
+        env:
+          LIDGUARD_WRITE_TEST: "1"
         run: cargo test --workspace --locked
 
       - name: Release build

@@ -6,6 +6,8 @@
 //! Empty on other platforms, apart from `zone_key`, so the workspace still builds and tests there.
 
 #[cfg(windows)]
+mod actions;
+#[cfg(windows)]
 mod battery;
 #[cfg(windows)]
 mod events;
@@ -14,8 +16,12 @@ mod machine;
 #[cfg(windows)]
 mod power;
 #[cfg(windows)]
+mod reader;
+#[cfg(windows)]
 mod wmi_read;
 
+#[cfg(windows)]
+pub use actions::{suspend, write_lid_actions, PowerRequest};
 #[cfg(windows)]
 pub use battery::{read_batteries, BatteryReading};
 #[cfg(windows)]
@@ -29,6 +35,8 @@ pub use power::{
     active_scheme, awake_seconds, capabilities, lid_actions, scheme_name, schemes, system_power_status, uptime_seconds,
     Capabilities, PowerStatus,
 };
+#[cfg(windows)]
+pub use reader::Reader;
 #[cfg(windows)]
 pub use wmi_read::{acpi_zones, num, nums, processor, text, zone_counters, AcpiZone, Processor, Row, Wmi, ZoneCounter};
 

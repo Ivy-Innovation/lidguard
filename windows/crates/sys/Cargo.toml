@@ -8,6 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
+[dependencies]
+lidguard-core = { path = "../core" }
+
 [target.'cfg(windows)'.dependencies]
 wmi = "0.18"
 windows-sys = { version = "0.61", features = [

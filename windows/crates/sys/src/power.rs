@@ -12,9 +12,9 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 
 /// `GUID_SYSTEM_BUTTON_SUBGROUP` (SUB_BUTTONS).
-const SUB_BUTTONS: GUID = GUID::from_u128(0x4f971e89_eebd_4455_a8de_9e59040e7347);
+pub(crate) const SUB_BUTTONS: GUID = GUID::from_u128(0x4f971e89_eebd_4455_a8de_9e59040e7347);
 /// `GUID_LIDCLOSE_ACTION` (LIDACTION).
-const LID_ACTION: GUID = GUID::from_u128(0x5ca83367_6e45_459f_a27b_476b1d01c936);
+pub(crate) const LID_ACTION: GUID = GUID::from_u128(0x5ca83367_6e45_459f_a27b_476b1d01c936);
 
 /// The parts of `SYSTEM_POWER_CAPABILITIES` lidguard cares about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub fn guid_text(g: &GUID) -> String {
     )
 }
 
-fn guid_parse(s: &str) -> Option<GUID> {
+pub(crate) fn guid_parse(s: &str) -> Option<GUID> {
     let hex: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if hex.len() != 32 {
         return None;
