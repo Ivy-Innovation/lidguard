@@ -8,15 +8,9 @@ Windows laptops differ far more than Macs do. Some report their battery's temper
 
 It reads and changes nothing. No install, no setting touched; the only thing it does besides reading is 20 seconds of ordinary processor work, to see which thermal zones move.
 
-1. Download `probe/lidguard-probe.ps1` from this folder.
-2. Open PowerShell in the folder you saved it to. For the thermal zones' trip points, use **Run as administrator**; without it everything else still works.
-3. Run:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\lidguard-probe.ps1
-   ```
-
-4. It prints a summary and writes `lidguard-probe-<time>.json` and `.txt` next to it. Attach the JSON to an issue.
+1. Download `lidguard-probe.exe` for your laptop (x64, or arm64 for a Snapdragon laptop) from the latest `windows` workflow run's artefacts. It is not signed yet, so Windows may warn before running it.
+2. Double-click it, or run it from a terminal. For the thermal zones' trip points, run it from a terminal opened with **Run as administrator**; without that everything else still works.
+3. It prints a summary and writes `lidguard-probe-<time>.json` and `.txt` beside it. Attach the JSON to an issue.
 
 The files hold the Windows version, the laptop's maker and model, and the readings. They do not hold the computer's name, your user name, or any serial number.
 
@@ -28,19 +22,22 @@ The files hold the Windows version, the laptop's maker and model, and the readin
 | Thermal zones, their trip points and whether they move under load | the Thermal Zone Information counter, `MSAcpi_ThermalZoneTemperature` (administrator) |
 | The processor's performance limit | the Processor Information counter |
 | Charge, and the battery's temperature where it reports one | `GetSystemPowerStatus`, `IOCTL_BATTERY_QUERY_INFORMATION`, the battery WMI classes |
-| Fans, and whether a sleep study is available | `Win32_Fan`, `powercfg /sleepstudy` (only with `-SleepStudy`, as administrator) |
+| Fans, and whether a sleep study is available | `Win32_Fan`, `powercfg /sleepstudy` (only with `--sleep-study`, as administrator) |
 
-`-WatchMinutes 30` then writes a line every 30 seconds for 30 minutes (`lidguard-watch-<time>.jsonl`): close the lid and leave it, and the log shows whether the laptop kept running and how warm it got.
+`lidguard-probe --watch-minutes 30` then writes a line every 30 seconds for 30 minutes (`lidguard-watch-<time>.jsonl`): close the lid and leave it, and the log shows whether the laptop kept running and how warm it got. `lidguard-probe --help` lists the options.
 
 ## What is here
 
 | Path | What |
 | --- | --- |
 | `crates/core` | The guard's rules and state machine, with no Windows calls in them, and their tests. |
+| `crates/sys` | What lidguard reads from Windows, shared by the probe and the service. |
+| `crates/probe` | The probe above. |
 | `crates/service` | The guard as a Windows service (a skeleton so far). |
 | `crates/cli` | The `lidguard` command, with the macOS command's verbs (a skeleton so far). |
+| `signing` | The SignPath artifact configuration (see the site's code signing policy). |
 | `tray` | The tray app: Tauri 2, a WebView2 panel drawn with the site's stylesheet. |
-| `probe` | The probe above. |
+| `probe` | The CI check of the probe's output. |
 | `art/icons.py` | Draws the tray and installer icons from the repository's `art/sprites.txt`. |
 
 ## Building

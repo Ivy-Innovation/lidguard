@@ -72,22 +72,28 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-      - name: Probe under Windows PowerShell 5.1 (a runner has no lid, battery or thermal zone)
+      - name: Release build
+        run: cargo build --release --locked -p lidguard-cli -p lidguard-service -p lidguard-probe
+
+      - name: Probe (a runner has no lid, battery or thermal zone, so most sections say why they are empty)
         run: |
-          $out = "$env:RUNNER_TEMP\probe-51"
-          powershell -NoProfile -ExecutionPolicy Bypass -File probe/lidguard-probe.ps1 -OutDir $out -LoadSeconds 4
+          $out = "$env:RUNNER_TEMP\probe"
+          ./target/release/lidguard-probe.exe --out-dir $out --load-seconds 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./probe/check-probe-output.ps1 -Dir $out
 
-      - name: Probe under PowerShell 7, with a one-minute watch
+      - name: Probe with a one-minute watch
         run: |
-          $out = "$env:RUNNER_TEMP\probe-7"
-          pwsh -NoProfile -File probe/lidguard-probe.ps1 -OutDir $out -LoadSeconds 4 -WatchMinutes 1 -IntervalSeconds 10
+          $out = "$env:RUNNER_TEMP\probe-watch"
+          ./target/release/lidguard-probe.exe --out-dir $out --load-seconds 0 --watch-minutes 1 --interval-seconds 10
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./probe/check-probe-output.ps1 -Dir $out -Watch
 
-      - name: Release build
-        run: cargo build --release --locked -p lidguard-cli -p lidguard-service
+      - name: The probe refuses bad arguments
+        run: |
+          ./target/release/lidguard-probe.exe --load-seconds 999
+          if ($LASTEXITCODE -ne 64) { Write-Error "expected exit 64, got $LASTEXITCODE"; exit 1 }
+          exit 0
 
       - uses: actions/setup-node@v4
         with:
@@ -101,7 +107,7 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP\lidguard-windows-${{ matrix.arch }}"
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target/release/lidguard.exe, target/release/lidguard-service.exe, target/release/lidguard-tray.exe, probe/lidguard-probe.ps1 $dir
+          Copy-Item target/release/lidguard.exe, target/release/lidguard-service.exe, target/release/lidguard-tray.exe, target/release/lidguard-probe.exe $dir
           Copy-Item target/release/bundle/msi/*.msi $dir
           Get-ChildItem $dir | Format-Table Name, Length
 

@@ -12,6 +12,9 @@
     <pe-file path="lidguard-tray.exe" product-name="lidguard">
       <authenticode-sign />
     </pe-file>
+    <pe-file path="lidguard-probe.exe" product-name="lidguard">
+      <authenticode-sign />
+    </pe-file>
     <msi-file path="*.msi" product-name="lidguard">
       <authenticode-sign />
     </msi-file>
