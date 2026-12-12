@@ -125,3 +125,37 @@ pub fn launched_alone() -> bool {
     let n = unsafe { windows_sys::Win32::System::Console::GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) };
     n == 1
 }
+
+/// Run this program again, elevated (one UAC prompt), with `args`, hidden; wait for it and return its exit code.
+pub fn run_elevated(args: &[String]) -> Result<u32, String> {
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let params: Vec<String> = args.iter().map(|a| format!("\"{}\"", a.replace('"', ""))).collect();
+    let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&params.join(" ")));
+    let mut info: windows_sys::Win32::UI::Shell::SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpParameters = params.as_ptr();
+    info.nShow = 0; // SW_HIDE
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        let e = std::io::Error::last_os_error();
+        return Err(if e.raw_os_error() == Some(1223) { "the UAC prompt was declined".into() } else { e.to_string() });
+    }
+    unsafe { WaitForSingleObject(info.hProcess, INFINITE) };
+    let mut code = 1u32;
+    unsafe {
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+    }
+    Ok(code)
+}
+
+/// Delete a file at the next restart (a running program cannot delete itself).
+pub fn delete_at_restart(path: &std::path::Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
+    let p = wide(&path.to_string_lossy());
+    unsafe { MoveFileExW(p.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) != 0 }
+}

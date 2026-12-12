@@ -5,6 +5,8 @@
 //!
 //! Empty on other platforms, apart from `zone_key`, so the workspace still builds and tests there.
 
+pub mod files;
+
 #[cfg(windows)]
 mod actions;
 #[cfg(windows)]
@@ -12,11 +14,15 @@ mod battery;
 #[cfg(windows)]
 mod events;
 #[cfg(windows)]
+mod ipc;
+#[cfg(windows)]
 mod machine;
 #[cfg(windows)]
 mod power;
 #[cfg(windows)]
 mod reader;
+#[cfg(windows)]
+mod session;
 #[cfg(windows)]
 mod wmi_read;
 
@@ -27,8 +33,11 @@ pub use battery::{read_batteries, BatteryReading};
 #[cfg(windows)]
 pub use events::PowerEvents;
 #[cfg(windows)]
+pub use ipc::{current_user_sid, request, valid_user_sid, Caller, PipeError, PipeServer, PIPE_NAME};
+#[cfg(windows)]
 pub use machine::{
-    is_admin, launched_alone, native_architecture, registry_dword, registry_key_exists, registry_string, start_load,
+    delete_at_restart, is_admin, launched_alone, native_architecture, registry_dword, registry_key_exists,
+    registry_string, run_elevated, start_load,
 };
 #[cfg(windows)]
 pub use power::{
@@ -38,7 +47,11 @@ pub use power::{
 #[cfg(windows)]
 pub use reader::Reader;
 #[cfg(windows)]
-pub use wmi_read::{acpi_zones, num, nums, processor, text, zone_counters, AcpiZone, Processor, Row, Wmi, ZoneCounter};
+pub use session::{console_session, lock_console, tell_console};
+#[cfg(windows)]
+pub use wmi_read::{
+    acpi_zones, boot_id, num, nums, processor, text, zone_counters, AcpiZone, Processor, Row, Wmi, ZoneCounter,
+};
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

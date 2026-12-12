@@ -17,3 +17,5 @@ lidguard-core = { path = "../core" }
 
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
+lidguard-sys = { path = "../sys" }
+serde_json = "1"

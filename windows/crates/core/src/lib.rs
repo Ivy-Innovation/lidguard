@@ -10,6 +10,7 @@ pub mod config;
 pub mod duration;
 pub mod guard;
 pub mod heat;
+pub mod protocol;
 pub mod readings;
 pub mod state;
 

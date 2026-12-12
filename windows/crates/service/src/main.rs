@@ -1,21 +1,24 @@
 //! lidguard-service: the guard, as a Windows service running as LocalSystem.
 //!
-//! The service is the Windows counterpart of the macOS LaunchDaemon `lidguard-guard loop`: a pass every
-//! `INTERVAL_SECONDS` on its own timer, the only part of lidguard that changes the power plan's lid action. Every pass
-//! hands its readings to `lidguard_core::Guard` and carries out the actions that come back.
+//! The Windows counterpart of the macOS LaunchDaemon `lidguard-guard loop`: a pass every `INTERVAL_SECONDS` on its
+//! own timer, and the only part of lidguard that changes the power plan's lid action. It also answers the
+//! `lidguard` command over the named pipe `\\.\pipe\lidguard`, which is open to the installing user and to
+//! administrators only, with a fixed list of requests.
 //!
-//! This is the skeleton: it registers with the service control manager, runs its loop, answers stop and shutdown at
-//! once rather than after the sleep, and changes nothing on the machine. The readings and the actions come next.
+//!   lidguard-service            run as the service (the service control manager starts it so)
+//!   lidguard-service reset      the start-up task: put the lid action back if lidguard left it changed
+//!   lidguard-service version
 
-use lidguard_core::Config;
+#[cfg(windows)]
+mod engine;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(windows)]
 mod service {
     use std::ffi::OsString;
-    use std::sync::mpsc::{self, RecvTimeoutError};
-    use std::time::Duration;
+    use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+    use std::time::{Duration, Instant};
 
     use windows_service::service::{
         ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
@@ -23,18 +26,25 @@ mod service {
     use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
     use windows_service::{define_windows_service, service_dispatcher};
 
+    use crate::engine::Engine;
+    use lidguard_sys::files::Files;
+
     pub const NAME: &str = "lidguard";
+
+    enum Msg {
+        Stop,
+        Request(Vec<u8>, lidguard_sys::Caller, Sender<String>),
+    }
 
     define_windows_service!(ffi_service_main, service_main);
 
-    /// Hand the process to the service control manager. Fails when not started by it.
     pub fn run() -> windows_service::Result<()> {
         service_dispatcher::start(NAME, ffi_service_main)
     }
 
     fn service_main(_args: Vec<OsString>) {
         if let Err(e) = run_service() {
-            eprintln!("lidguard-service: {e}");
+            Files::standard().log(&lidguard_sys::utc_now(), &format!("ERROR: the service stopped: {e}"));
         }
     }
 
@@ -51,10 +61,11 @@ mod service {
     }
 
     fn run_service() -> windows_service::Result<()> {
-        let (stop_tx, stop_rx) = mpsc::channel();
+        let (tx, rx) = mpsc::channel::<Msg>();
+        let stop_tx = tx.clone();
         let handler = move |control| match control {
-            ServiceControl::Stop | ServiceControl::Shutdown => {
-                let _ = stop_tx.send(());
+            ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
+                let _ = stop_tx.send(Msg::Stop);
                 ServiceControlHandlerResult::NoError
             }
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
@@ -65,41 +76,76 @@ mod service {
             ServiceState::Running,
             ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
         ))?;
-        let interval = Duration::from_secs(super::interval_seconds());
-        // A pass, then wait one interval or until stop, whichever is first: stop is answered at once, never after
-        // the wait. The pass goes here; until it does, the loop keeps its rhythm and changes nothing.
-        while let Err(RecvTimeoutError::Timeout) = stop_rx.recv_timeout(interval) {}
+
+        let files = Files::standard();
+        let mut engine = Engine::new(files.clone());
+        engine.log(&format!(
+            "service: started (lidguard {}), a pass every {} s",
+            crate::VERSION,
+            engine.interval_seconds()
+        ));
+        match lidguard_sys::PipeServer::create(engine.pipe_user.as_deref()) {
+            Ok(pipe) => {
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    pipe.serve(|raw, caller| {
+                        let (rtx, rrx) = mpsc::channel();
+                        if tx.send(Msg::Request(raw.to_vec(), caller.clone(), rtx)).is_err() {
+                            return r#"{"ok":false,"error":"the service is stopping"}"#.into();
+                        }
+                        rrx.recv_timeout(Duration::from_secs(60))
+                            .unwrap_or_else(|_| r#"{"ok":false,"error":"the service did not answer"}"#.into())
+                    })
+                });
+            }
+            Err(e) => engine.log(&format!("ERROR: {e}; the command cannot reach the service")),
+        }
+
+        let mut next = Instant::now();
+        loop {
+            if Instant::now() >= next {
+                engine.pass();
+                next = Instant::now() + Duration::from_secs(engine.interval_seconds());
+            }
+            match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(Msg::Request(raw, caller, reply)) => {
+                    let _ = reply.send(engine.handle(&raw, &caller));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            engine.pump();
+        }
+        engine.log("service: stopped (the state stays; the next start or the reset task carries on)");
         handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()))?;
         Ok(())
     }
-}
 
-/// The loop's interval: the configuration's default until the service reads its file.
-fn interval_seconds() -> u64 {
-    Config::default().interval_seconds() as u64
+    pub fn installed() -> bool {
+        use windows_service::service::ServiceAccess;
+        use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
+        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+            .and_then(|m| m.open_service(NAME, ServiceAccess::QUERY_STATUS))
+            .is_ok()
+    }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["version"] | ["--version"] => {
-            println!("lidguard-service {VERSION}");
-            return;
+        ["version"] | ["--version"] => println!("lidguard-service {VERSION}"),
+        #[cfg(windows)]
+        ["reset"] => std::process::exit(engine::reset(lidguard_sys::files::Files::standard(), service::installed())),
+        #[cfg(windows)]
+        [] => {
+            if let Err(e) = service::run() {
+                eprintln!("lidguard-service: {e} (it runs as a Windows service; install it with `lidguard install`)");
+                std::process::exit(1);
+            }
         }
-        [] => {}
         _ => {
-            eprintln!("usage: lidguard-service [version]  (the service control manager starts it with no arguments)");
+            eprintln!("usage: lidguard-service [reset | version]  (Windows only; the service control manager starts it with no arguments)");
             std::process::exit(64);
         }
-    }
-    #[cfg(windows)]
-    if let Err(e) = service::run() {
-        eprintln!("lidguard-service: {e} (it runs as a Windows service; install it with `lidguard install`)");
-        std::process::exit(1);
-    }
-    #[cfg(not(windows))]
-    {
-        eprintln!("lidguard-service runs on Windows only (interval {} s)", interval_seconds());
-        std::process::exit(1);
     }
 }

@@ -30,10 +30,12 @@ pub fn write_lid_actions(scheme: &str, ac: u32, dc: u32) -> Result<(), String> {
     if rc != 0 {
         return Err(format!("PowerWriteDCValueIndex failed ({rc})"));
     }
-    // Writing to the active scheme takes effect only once it is set active again.
-    let rc = unsafe { PowerSetActiveScheme(null_mut(), &g) };
-    if rc != 0 {
-        return Err(format!("PowerSetActiveScheme failed ({rc})"));
+    // A write to the active scheme takes effect once it is set active again; another scheme is left inactive.
+    if crate::power::active_scheme().as_deref() == Some(scheme) {
+        let rc = unsafe { PowerSetActiveScheme(null_mut(), &g) };
+        if rc != 0 {
+            return Err(format!("PowerSetActiveScheme failed ({rc})"));
+        }
     }
     match crate::power::lid_actions(scheme) {
         (Ok(a), Ok(d)) if a == ac && d == dc => Ok(()),

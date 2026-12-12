@@ -158,3 +158,12 @@ pub fn processor(w: &Wmi) -> Result<Processor, String> {
         frequency_mhz: num(r.get("ProcessorFrequency")),
     })
 }
+
+/// This boot, named from Windows' last boot time (`boot-20261212083015`): a restart, a forced update restart
+/// included, gives a new name.
+pub fn boot_id(w: &Wmi) -> Option<String> {
+    let rows = w.cimv2("SELECT LastBootUpTime FROM Win32_OperatingSystem").ok()?;
+    let raw = text(rows.first()?.get("LastBootUpTime"))?;
+    let digits: String = raw.chars().take_while(|c| *c != '.').filter(|c| c.is_ascii_digit()).collect();
+    (digits.len() >= 12).then(|| format!("boot-{digits}"))
+}

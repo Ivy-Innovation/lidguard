@@ -1786,6 +1786,8 @@ name = "lidguard-service"
 version = "0.0.1"
 dependencies = [
  "lidguard-core",
+ "lidguard-sys",
+ "serde_json",
  "windows-service",
 ]
 
