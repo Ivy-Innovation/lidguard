@@ -1,0 +1,19 @@
+[package]
+name = "lidguard-service"
+description = "The lidguard guard as a Windows service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "lidguard-service"
+path = "src/main.rs"
+
+[dependencies]
+lidguard-core = { path = "../core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"

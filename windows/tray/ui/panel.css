@@ -1,0 +1,73 @@
+/* The tray panel. Colours, type and the thermal scale come from tokens.css, which tray/build.rs takes from the site's
+   own stylesheet, so the panel follows light and dark mode as the site does. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 14px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  padding: 14px 16px;
+  overflow-y: auto;
+  user-select: none;
+}
+
+.head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.head h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.head p { margin: 0; color: var(--ink-2); }
+.tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--night);
+  box-shadow: inset 0 0 0 1px var(--night-line);
+}
+.tile img { image-rendering: pixelated; }
+
+.note {
+  border-left: 3px solid var(--warm);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+.note h2 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+.note p { margin: 0; color: var(--ink-2); }
+
+section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+section.note { border-top: 0; margin-top: 0; }
+h3 {
+  margin: 0 0 6px;
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.readings { margin: 0; }
+.readings > div { display: flex; justify-content: space-between; padding: 3px 0; }
+.readings dt { color: var(--ink); }
+.readings dd { margin: 0; font-family: var(--mono); color: var(--ink-3); }
+.readings .scale { padding: 2px 0 6px; }
+.readings .scale span { display: block; width: 100%; height: 4px; border-radius: 2px; background: var(--thermal); opacity: 0.45; }
+
+.actions { list-style: none; margin: 0; padding: 0; }
+.actions button {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+.actions button:disabled { color: var(--ink-3); opacity: 0.6; }
+.actions button:not(:disabled):hover { background: var(--accent-soft); }
+.actions button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

@@ -1,0 +1,12 @@
+[package]
+name = "lidguard-core"
+description = "lidguard's guard rules and state machine for Windows, with no Windows calls in them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"

@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/service", "crates/cli", "tray"]
+default-members = ["crates/core", "crates/service", "crates/cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Ivy-Innovation/lidguard"
+rust-version = "1.92"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
