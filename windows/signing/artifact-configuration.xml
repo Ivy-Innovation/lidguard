@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration for the Windows build artefact (one per architecture, same layout). Every file
+     signed must carry lidguard's product name; the MSI is signed after the programs it installs. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="lidguard.exe" product-name="lidguard">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="lidguard-service.exe" product-name="lidguard">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="lidguard-tray.exe" product-name="lidguard">
+      <authenticode-sign />
+    </pe-file>
+    <msi-file path="*.msi" product-name="lidguard">
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

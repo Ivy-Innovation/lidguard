@@ -106,7 +106,33 @@ jobs:
           Get-ChildItem $dir | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v4
+        id: unsigned
         with:
           name: lidguard-windows-${{ matrix.arch }}-unsigned
           path: ${{ runner.temp }}/lidguard-windows-${{ matrix.arch }}
+          if-no-files-found: error
+
+      # Signing through SignPath Foundation (see site/public/code-signing.html). Inactive until the project is
+      # approved and the repository has the SIGNPATH_ORGANIZATION_ID variable and the SIGNPATH_API_TOKEN secret; then
+      # it runs for release tags only, and each request waits for an approver in SignPath before anything is signed.
+      - name: Sign (release tags, once SignPath is set up)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: lidguard
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: windows
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 86400
+          output-artifact-directory: ${{ runner.temp }}/signed
+
+      - name: Keep the signed build
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: lidguard-windows-${{ matrix.arch }}-signed
+          path: ${{ runner.temp }}/signed
           if-no-files-found: error
