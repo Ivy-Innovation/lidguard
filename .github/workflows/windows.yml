@@ -106,7 +106,10 @@ jobs:
 
       - name: Tray app and its MSI (unsigned)
         working-directory: windows/tray
-        run: npx --yes @tauri-apps/cli@2.13 build --ci --bundles msi
+        run: |
+          # the cache keeps target/; an older version's MSI must not ride along
+          Remove-Item -Recurse -Force ../target/release/bundle -ErrorAction SilentlyContinue
+          npx --yes @tauri-apps/cli@2.13 build --ci --bundles msi
 
       - name: Collect the artefacts
         run: |
