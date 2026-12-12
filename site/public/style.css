@@ -435,3 +435,12 @@ details > p { margin: 0 0 20px; color: var(--ink-2); }
   .js .steps li:nth-child(3), .js .shots figure:nth-child(3), .js .cards .card:nth-child(3) { transition-delay: 0.16s; }
   .js .steps li:nth-child(4) { transition-delay: 0.24s; }
 }
+
+/* The code signing policy page */
+.policy h3 { margin: 2rem 0 0.5rem; font-size: 1.15rem; }
+.policy ol { padding-left: 1.3rem; }
+.policy li { margin: 0.3rem 0; }
+.policy table { width: 100%; border-collapse: collapse; margin: 0.5rem 0 1rem; font-size: 0.95rem; }
+.policy th, .policy td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.policy th { font-family: var(--mono); font-size: 0.76rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+@media (max-width: 560px) { .policy td:last-child, .policy th:last-child { display: none; } }

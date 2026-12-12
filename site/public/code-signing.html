@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code signing policy: lidguard</title>
+<meta name="description" content="How lidguard's Windows builds are signed: built by GitHub Actions from the public source, each release approved by hand, signed through SignPath Foundation.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0E1C" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://lidguard.ivy-innovation.com/code-signing">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png?v=8cb2744f81">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6c261e0677">
+<link rel="stylesheet" href="/style.css?v=c2b2d8a2b9">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="thermal-rule" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/" aria-label="lidguard home">
+      <!-- px:brand --><svg class="px brand-mark" viewBox="0 0 16 15" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><rect class="p-k" x="5" y="0" width="6" height="1"/><rect class="p-k" x="3" y="1" width="2" height="1"/><rect class="p-g" x="5" y="1" width="6" height="1"/><rect class="p-k" x="11" y="1" width="2" height="1"/><rect class="p-k" x="1" y="2" width="2" height="1"/><rect class="p-g" x="3" y="2" width="1" height="1"/><rect class="p-w" x="4" y="2" width="2" height="1"/><rect class="p-g" x="6" y="2" width="6" height="1"/><rect class="p-G" x="12" y="2" width="1" height="1"/><rect class="p-k" x="13" y="2" width="2" height="1"/><rect class="p-k" x="0" y="3" width="1" height="1"/><rect class="p-g" x="1" y="3" width="1" height="1"/><rect class="p-w" x="2" y="3" width="2" height="1"/><rect class="p-g" x="4" y="3" width="8" height="1"/><rect class="p-G" x="12" y="3" width="3" height="1"/><rect class="p-k" x="15" y="3" width="1" height="1"/><rect class="p-k" x="0" y="4" width="1" height="1"/><rect class="p-g" x="1" y="4" width="1" height="1"/><rect class="p-w" x="2" y="4" width="1" height="1"/><rect class="p-g" x="3" y="4" width="9" height="1"/><rect class="p-G" x="12" y="4" width="3" height="1"/><rect class="p-k" x="15" y="4" width="1" height="1"/><rect class="p-k" x="0" y="5" width="1" height="1"/><rect class="p-g" x="1" y="5" width="3" height="1"/><rect class="p-k" x="4" y="5" width="2" height="1"/><rect class="p-g" x="6" y="5" width="4" height="1"/><rect class="p-k" x="10" y="5" width="2" height="1"/><rect class="p-G" x="12" y="5" width="3" height="1"/><rect class="p-k" x="15" y="5" width="1" height="1"/><rect class="p-k" x="0" y="6" width="1" height="1"/><rect class="p-g" x="1" y="6" width="3" height="1"/><rect class="p-k" x="4" y="6" width="1" height="1"/><rect class="p-e" x="5" y="6" width="1" height="1"/><rect class="p-g" x="6" y="6" width="3" height="1"/><rect class="p-k" x="9" y="6" width="2" height="1"/><rect class="p-e" x="11" y="6" width="1" height="1"/><rect class="p-G" x="12" y="6" width="3" height="1"/><rect class="p-k" x="15" y="6" width="1" height="1"/><rect class="p-k" x="0" y="7" width="1" height="1"/><rect class="p-g" x="1" y="7" width="3" height="1"/><rect class="p-k" x="4" y="7" width="2" height="1"/><rect class="p-g" x="6" y="7" width="4" height="1"/><rect class="p-k" x="10" y="7" width="2" height="1"/><rect class="p-G" x="12" y="7" width="3" height="1"/><rect class="p-k" x="15" y="7" width="1" height="1"/><rect class="p-k" x="0" y="8" width="1" height="1"/><rect class="p-g" x="1" y="8" width="10" height="1"/><rect class="p-G" x="11" y="8" width="4" height="1"/><rect class="p-k" x="15" y="8" width="1" height="1"/><rect class="p-k" x="1" y="9" width="1" height="1"/><rect class="p-g" x="2" y="9" width="5" height="1"/><rect class="p-k" x="7" y="9" width="2" height="1"/><rect class="p-g" x="9" y="9" width="3" height="1"/><rect class="p-G" x="12" y="9" width="2" height="1"/><rect class="p-k" x="14" y="9" width="1" height="1"/><rect class="p-k" x="1" y="10" width="1" height="1"/><rect class="p-g" x="2" y="10" width="10" height="1"/><rect class="p-G" x="12" y="10" width="2" height="1"/><rect class="p-k" x="14" y="10" width="1" height="1"/><rect class="p-k" x="2" y="11" width="1" height="1"/><rect class="p-g" x="3" y="11" width="7" height="1"/><rect class="p-G" x="10" y="11" width="3" height="1"/><rect class="p-k" x="13" y="11" width="1" height="1"/><rect class="p-k" x="3" y="12" width="1" height="1"/><rect class="p-g" x="4" y="12" width="6" height="1"/><rect class="p-G" x="10" y="12" width="2" height="1"/><rect class="p-k" x="12" y="12" width="1" height="1"/><rect class="p-k" x="4" y="13" width="2" height="1"/><rect class="p-g" x="6" y="13" width="3" height="1"/><rect class="p-G" x="9" y="13" width="1" height="1"/><rect class="p-k" x="10" y="13" width="2" height="1"/><rect class="p-k" x="6" y="14" width="4" height="1"/></svg><!-- /px:brand -->
+      <span>lidguard</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/">Home</a>
+      <a href="/#install">Install</a>
+      <a class="nav-gh" href="https://github.com/Ivy-Innovation/lidguard">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="policy" aria-labelledby="policy-title">
+  <div class="wrap narrow">
+    <p class="kicker">Code signing policy</p>
+    <h2 id="policy-title">How the Windows builds are signed</h2>
+    <p class="section-lede">Free code signing provided by <a href="https://about.signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>.</p>
+
+    <h3>What is signed</h3>
+    <p>The Windows edition's programs and installer: <code>lidguard.exe</code>, <code>lidguard-service.exe</code>, <code>lidguard-tray.exe</code>, the probe <code>lidguard-probe.exe</code>, and the MSI. Each is built by <a href="https://github.com/Ivy-Innovation/lidguard/blob/windows/.github/workflows/windows.yml">GitHub Actions</a> from the source in the <a href="https://github.com/Ivy-Innovation/lidguard">public repository</a>, and nothing built anywhere else is signed. The build sets each file's product name (lidguard) and version.</p>
+    <p>The macOS edition is signed separately, with an Apple Developer ID, and notarised by Apple.</p>
+
+    <h3>How a release is signed</h3>
+    <ol>
+      <li>A release is a tagged commit on the main branch.</li>
+      <li>The workflow builds that commit and sends the unsigned files to SignPath.</li>
+      <li>An approver checks the request against the tag and approves it by hand. Nothing is signed without that approval.</li>
+      <li>The signed files are attached to the GitHub release, with the changelog entry for that version.</li>
+    </ol>
+
+    <h3>Team</h3>
+    <table>
+      <thead><tr><th scope="col">Role</th><th scope="col">Who</th><th scope="col">What they may do</th></tr></thead>
+      <tbody>
+        <tr><td>Committers and reviewers</td><td><a href="https://github.com/AndriesJacobus">AndriesJacobus</a></td><td>Change the source; review and merge changes from anyone else.</td></tr>
+        <tr><td>Approvers</td><td><a href="https://github.com/AndriesJacobus">AndriesJacobus</a></td><td>Approve a signing request.</td></tr>
+      </tbody>
+    </table>
+    <p>Changes from anyone outside the team are reviewed by a committer before they are merged. Every team member uses multi-factor authentication for GitHub and for SignPath.</p>
+
+    <h3>Privacy</h3>
+    <p>This program will not transfer any information to other networked systems unless specifically requested by the user.</p>
+
+    <h3>Reporting a problem</h3>
+    <p>A signed file that should not be, or a signature on a build that does not match the source: report it privately through the repository's <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/SECURITY.md">security policy</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p class="foot-brand"><!-- px:foot --><svg class="px foot-mark" viewBox="0 0 16 15" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><rect class="p-k" x="5" y="0" width="6" height="1"/><rect class="p-k" x="3" y="1" width="2" height="1"/><rect class="p-g" x="5" y="1" width="6" height="1"/><rect class="p-k" x="11" y="1" width="2" height="1"/><rect class="p-k" x="1" y="2" width="2" height="1"/><rect class="p-g" x="3" y="2" width="1" height="1"/><rect class="p-w" x="4" y="2" width="2" height="1"/><rect class="p-g" x="6" y="2" width="6" height="1"/><rect class="p-G" x="12" y="2" width="1" height="1"/><rect class="p-k" x="13" y="2" width="2" height="1"/><rect class="p-k" x="0" y="3" width="1" height="1"/><rect class="p-g" x="1" y="3" width="1" height="1"/><rect class="p-w" x="2" y="3" width="2" height="1"/><rect class="p-g" x="4" y="3" width="8" height="1"/><rect class="p-G" x="12" y="3" width="3" height="1"/><rect class="p-k" x="15" y="3" width="1" height="1"/><rect class="p-k" x="0" y="4" width="1" height="1"/><rect class="p-g" x="1" y="4" width="1" height="1"/><rect class="p-w" x="2" y="4" width="1" height="1"/><rect class="p-g" x="3" y="4" width="9" height="1"/><rect class="p-G" x="12" y="4" width="3" height="1"/><rect class="p-k" x="15" y="4" width="1" height="1"/><rect class="p-k" x="0" y="5" width="1" height="1"/><rect class="p-g" x="1" y="5" width="3" height="1"/><rect class="p-k" x="4" y="5" width="2" height="1"/><rect class="p-g" x="6" y="5" width="4" height="1"/><rect class="p-k" x="10" y="5" width="2" height="1"/><rect class="p-G" x="12" y="5" width="3" height="1"/><rect class="p-k" x="15" y="5" width="1" height="1"/><rect class="p-k" x="0" y="6" width="1" height="1"/><rect class="p-g" x="1" y="6" width="3" height="1"/><rect class="p-k" x="4" y="6" width="1" height="1"/><rect class="p-e" x="5" y="6" width="1" height="1"/><rect class="p-g" x="6" y="6" width="3" height="1"/><rect class="p-k" x="9" y="6" width="2" height="1"/><rect class="p-e" x="11" y="6" width="1" height="1"/><rect class="p-G" x="12" y="6" width="3" height="1"/><rect class="p-k" x="15" y="6" width="1" height="1"/><rect class="p-k" x="0" y="7" width="1" height="1"/><rect class="p-g" x="1" y="7" width="3" height="1"/><rect class="p-k" x="4" y="7" width="2" height="1"/><rect class="p-g" x="6" y="7" width="4" height="1"/><rect class="p-k" x="10" y="7" width="2" height="1"/><rect class="p-G" x="12" y="7" width="3" height="1"/><rect class="p-k" x="15" y="7" width="1" height="1"/><rect class="p-k" x="0" y="8" width="1" height="1"/><rect class="p-g" x="1" y="8" width="10" height="1"/><rect class="p-G" x="11" y="8" width="4" height="1"/><rect class="p-k" x="15" y="8" width="1" height="1"/><rect class="p-k" x="1" y="9" width="1" height="1"/><rect class="p-g" x="2" y="9" width="5" height="1"/><rect class="p-k" x="7" y="9" width="2" height="1"/><rect class="p-g" x="9" y="9" width="3" height="1"/><rect class="p-G" x="12" y="9" width="2" height="1"/><rect class="p-k" x="14" y="9" width="1" height="1"/><rect class="p-k" x="1" y="10" width="1" height="1"/><rect class="p-g" x="2" y="10" width="10" height="1"/><rect class="p-G" x="12" y="10" width="2" height="1"/><rect class="p-k" x="14" y="10" width="1" height="1"/><rect class="p-k" x="2" y="11" width="1" height="1"/><rect class="p-g" x="3" y="11" width="7" height="1"/><rect class="p-G" x="10" y="11" width="3" height="1"/><rect class="p-k" x="13" y="11" width="1" height="1"/><rect class="p-k" x="3" y="12" width="1" height="1"/><rect class="p-g" x="4" y="12" width="6" height="1"/><rect class="p-G" x="10" y="12" width="2" height="1"/><rect class="p-k" x="12" y="12" width="1" height="1"/><rect class="p-k" x="4" y="13" width="2" height="1"/><rect class="p-g" x="6" y="13" width="3" height="1"/><rect class="p-G" x="9" y="13" width="1" height="1"/><rect class="p-k" x="10" y="13" width="2" height="1"/><rect class="p-k" x="6" y="14" width="4" height="1"/></svg><!-- /px:foot --><span>lidguard by Ivy Innovation</span><span class="foot-domain">lidguard.ivy-innovation.com</span></p>
+    <nav aria-label="Project links">
+      <a href="https://github.com/Ivy-Innovation/lidguard">github.com/Ivy-Innovation/lidguard</a>
+      <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/LICENSE">MIT licence</a>
+      <a href="https://github.com/Ivy-Innovation/lidguard/blob/main/SECURITY.md">Security</a>
+      <a href="/code-signing">Code signing policy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
