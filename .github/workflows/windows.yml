@@ -1,0 +1,112 @@
+name: windows
+
+on:
+  push:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+      - "site/public/style.css"
+      - "site/public/fonts/**"
+      - "art/sprites.txt"
+  pull_request:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust, the version rust-toolchain.toml names
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $init = "$env:RUNNER_TEMP\rustup-init.exe"
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/${{ matrix.target }}/rustup-init.exe" -OutFile $init
+            & $init -y --default-toolchain none --profile minimal
+            $bin = "$env:USERPROFILE\.cargo\bin"
+            Add-Content $env:GITHUB_PATH $bin
+            $env:PATH = "$bin;$env:PATH"
+          }
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "(.+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal -c clippy -c rustfmt
+          rustc --version
+          cargo --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            windows/target
+          key: ${{ matrix.arch }}-cargo-${{ hashFiles('windows/Cargo.lock', 'windows/rust-toolchain.toml') }}
+          restore-keys: ${{ matrix.arch }}-cargo-
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Probe under Windows PowerShell 5.1 (a runner has no lid, battery or thermal zone)
+        run: |
+          $out = "$env:RUNNER_TEMP\probe-51"
+          powershell -NoProfile -ExecutionPolicy Bypass -File probe/lidguard-probe.ps1 -OutDir $out -LoadSeconds 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./probe/check-probe-output.ps1 -Dir $out
+
+      - name: Probe under PowerShell 7, with a one-minute watch
+        run: |
+          $out = "$env:RUNNER_TEMP\probe-7"
+          pwsh -NoProfile -File probe/lidguard-probe.ps1 -OutDir $out -LoadSeconds 4 -WatchMinutes 1 -IntervalSeconds 10
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./probe/check-probe-output.ps1 -Dir $out -Watch
+
+      - name: Release build
+        run: cargo build --release --locked -p lidguard-cli -p lidguard-service
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tray app and its MSI (unsigned)
+        working-directory: windows/tray
+        run: npx --yes @tauri-apps/cli@2.13 build --ci --bundles msi
+
+      - name: Collect the artefacts
+        run: |
+          $dir = "$env:RUNNER_TEMP\lidguard-windows-${{ matrix.arch }}"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target/release/lidguard.exe, target/release/lidguard-service.exe, target/release/lidguard-tray.exe, probe/lidguard-probe.ps1 $dir
+          Copy-Item target/release/bundle/msi/*.msi $dir
+          Get-ChildItem $dir | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lidguard-windows-${{ matrix.arch }}-unsigned
+          path: ${{ runner.temp }}/lidguard-windows-${{ matrix.arch }}
+          if-no-files-found: error
