@@ -77,6 +77,9 @@ jobs:
       - name: Release build
         run: cargo build --release --locked -p lidguard-cli -p lidguard-service -p lidguard-probe
 
+      - name: End to end on the runner (install, on, off, a timer, a reset, uninstall)
+        run: ./scripts/e2e.ps1 -Bin target/release -ThrowawayMachine
+
       - name: Probe (a runner has no lid, battery or thermal zone, so most sections say why they are empty)
         run: |
           $out = "$env:RUNNER_TEMP\probe"

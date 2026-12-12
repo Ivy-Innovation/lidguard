@@ -4,7 +4,7 @@ members = ["crates/core", "crates/sys", "crates/probe", "crates/service", "crate
 default-members = ["crates/core", "crates/sys", "crates/probe", "crates/service", "crates/cli"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/Ivy-Innovation/lidguard"

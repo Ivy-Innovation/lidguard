@@ -266,6 +266,23 @@ impl Engine {
         }
     }
 
+    /// The service is being stopped: a stopped guard cannot watch, so lid-closed running ends first.
+    pub fn switch_off_for_stop(&mut self) {
+        if !self.files.exists("state") && self.files.saved().is_none() {
+            return;
+        }
+        let readings = self.reader.read();
+        let inp = self.inputs(&readings, None);
+        let mut guard = self.guard.clone();
+        let mut out = guard.disarm(true, &inp);
+        self.guard = guard;
+        out.log = vec!["OFF (stopped): the service was stopped, so lid-closed running ends".into()];
+        if let Some(off) = out.off.as_mut() {
+            off.detail = "the guard service was stopped".into();
+        }
+        let _ = self.apply(out, &readings, false);
+    }
+
     fn arm(&mut self, secs: Option<u64>) -> Value {
         let readings = self.reader.read();
         let boot = sys::boot_id(&self.wmi);

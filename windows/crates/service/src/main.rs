@@ -32,7 +32,11 @@ mod service {
     pub const NAME: &str = "lidguard";
 
     enum Msg {
-        Stop,
+        /// Stop: switch off first when asked to stop (a stopped guard cannot watch), not at a shutdown, where a timed
+        /// run carries on after the restart.
+        Stop {
+            switch_off: bool,
+        },
         Request(Vec<u8>, lidguard_sys::Caller, Sender<String>),
     }
 
@@ -64,8 +68,12 @@ mod service {
         let (tx, rx) = mpsc::channel::<Msg>();
         let stop_tx = tx.clone();
         let handler = move |control| match control {
-            ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
-                let _ = stop_tx.send(Msg::Stop);
+            ServiceControl::Stop => {
+                let _ = stop_tx.send(Msg::Stop { switch_off: true });
+                ServiceControlHandlerResult::NoError
+            }
+            ServiceControl::Shutdown | ServiceControl::Preshutdown => {
+                let _ = stop_tx.send(Msg::Stop { switch_off: false });
                 ServiceControlHandlerResult::NoError
             }
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
@@ -108,7 +116,13 @@ mod service {
                 next = Instant::now() + Duration::from_secs(engine.interval_seconds());
             }
             match rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(Msg::Stop { switch_off }) => {
+                    if switch_off {
+                        engine.switch_off_for_stop();
+                    }
+                    break;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
                 Ok(Msg::Request(raw, caller, reply)) => {
                     let _ = reply.send(engine.handle(&raw, &caller));
                 }
