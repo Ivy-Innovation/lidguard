@@ -1133,7 +1133,7 @@ do_fan() {
   done <<<"$F_LINES"
   if is_uint "$hold_rpm" && is_uint "$hold_until"; then
     echo "held by lidguard at $hold_rpm rpm until $(date -r "$hold_until" '+%H:%M'), then automatic"
-  elif printf '%s\n' "$F_LINES" | grep -q ' manual$'; then
+  elif grep -q ' manual$' <<<"$F_LINES"; then
     echo "manual, but not lidguard's doing (another fan tool holds them); lidguard leaves them alone"
   fi
   case "$F_PATH" in
