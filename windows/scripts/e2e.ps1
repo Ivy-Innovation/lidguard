@@ -122,3 +122,4 @@ Write-Host $after
 
 if ($script:failures) { Write-Error "$script:failures check(s) failed"; exit 1 }
 Write-Host 'e2e: every check passed'
+exit 0
