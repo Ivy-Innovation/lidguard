@@ -8,6 +8,13 @@
     ],
     "cleanUrls": true,
     "trailingSlash": false,
+    "redirects": [
+      {
+        "source": "/download/lidguard.dmg",
+        "destination": "https://github.com/Ivy-Innovation/lidguard/releases/latest/download/lidguard.dmg",
+        "type": 302
+      }
+    ],
     "headers": [
       {
         "source": "**",
